@@ -5,7 +5,7 @@
 </picture>
 
 <p align="center">
-  <a href="https://kedhar.vercel.app"><code>kedhar.vercel.app</code></a> ·
+  <a href="https://kedhar.pages.dev"><code>kedhar.pages.dev</code></a> ·
   <a href="https://21st.dev/@kedhareswer"><code>21st.dev</code></a> ·
   <a href="https://linkedin.com/in/kedhareswernaidu"><code>linkedin</code></a> ·
   <a href="https://www.kaggle.com/kedhareswernaidu"><code>kaggle</code></a> ·
@@ -23,7 +23,7 @@
 | [ThesisFlow-AI](https://thesisflow-ai.vercel.app/) | Research workspace: cited AI chat, literature discovery, team planning. |
 | [QuantumPDF](https://github.com/Kedhareswer/QuantumPDF_ChatApp_VectorDB) | Chat with documents across 19+ LLM providers, hybrid search, citations. |
 | [LLM Agentic Chess](https://llm-chess-agentic.vercel.app/) | LLMs play validated chess matches, rated by ELO. |
-| [kedhar.vercel.app](https://kedhar.vercel.app) | Work reel, case studies and a chatbot that answers as me. |
+| [kedhar.pages.dev](https://kedhar.pages.dev) | Work reel, case studies and a chatbot that answers as me. |
 
 ## Activity
 

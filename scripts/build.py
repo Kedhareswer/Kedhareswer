@@ -102,7 +102,7 @@ def hero(t):
            f".chip{{animation:chip .45s {EASE} both}}@keyframes chip{{from{{opacity:0;transform:translateY(14px)}}}}"
            ".ltr{stroke-dasharray:1;animation:draw 1s ease-out both}@keyframes draw{from{stroke-dashoffset:1}}"
            ".blink{animation:blink 1s steps(1) infinite}@keyframes blink{50%{opacity:0}}")
-    body = [frame(t, W, H, "FIG. 01 — SELF, TOKENIZED", "kedhar.vercel.app")]
+    body = [frame(t, W, H, "FIG. 01 — SELF, TOKENIZED", "kedhar.pages.dev")]
     junk = "!<>[]{}/\\|=+*^?#_01"
     seed = 5
     for r, row in enumerate(lines):
