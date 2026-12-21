@@ -61,6 +61,15 @@ def svg(w, h, title, desc, css, body):
             f'@media (prefers-reduced-motion:reduce){{*{{animation:none!important}}}}</style>{body}</svg>\n')
 
 
+def paper_tab(w, h, fill, top=False, left=False, right=False, r=6):
+    """A paper rectangle rounded only where asked: the hero's top corners, the links row's two bottom corners,
+    so the two images meet with square edges and read as one card."""
+    tl, tr = (r if top else 0), (r if top else 0)
+    bl, br = (r if left else 0), (r if right else 0)
+    return (f'<path d="M{tl} 0H{w - tr}a{tr} {tr} 0 0 1 {tr} {tr}V{h - br}a{br} {br} 0 0 1 -{br} {br}H{bl}'
+            f'a{bl} {bl} 0 0 1 -{bl} -{bl}V{tl}a{tl} {tl} 0 0 1 {tl} -{tl}Z" fill="{fill}"/>')
+
+
 def frame(t, w, h, left, right, m=48):
     return (f'<rect width="{w}" height="{h}" rx="6" fill="{t["paper"]}"/>'
             f'<text x="{m}" y="50" font-size="14" fill="{t["ink"]}" fill-opacity=".6">{esc(left)}</text>'
@@ -209,12 +218,12 @@ def hero(t):
     css = f":root{{--accent:{t['accent']}}}" + PORTRAIT_CSS + HERO_CSS
     face, scan_css = portrait_svg(t, portrait(t, 96, rows), 690, 40, 5, 8.2, 8.4, start=.7, sweep=3.4)
     _, end = name_and_bio(t, 48, 0, .92, 20, 630)
-    top = (H - (end + 44)) / 2  # centre name, bio and the line under them against the portrait
+    top = H - (end + 44) - 26  # name, bio and the line under them sit low, so the links row continues right under them
     bio, end = name_and_bio(t, 48, top, .92, 20, 630)
     foot = (f'<text x="48" y="{end + 44:.0f}" font-size="14" letter-spacing="1" fill="{t["ink"]}" fill-opacity=".6">'
             f'AI ENGINEER &amp; FULL-STACK DEVELOPER · INDIA</text>')
     return svg(W, H, HERO_TITLE, HERO_DESC, css + scan_css,
-               f'<rect width="{W}" height="{H}" rx="6" fill="{t["paper"]}"/>' + face + bio + foot)
+               paper_tab(W, H, t["paper"], top=True) + face + bio + foot)
 
 
 def hero_narrow(t):
@@ -228,7 +237,7 @@ def hero_narrow(t):
     foot = "".join(f'<text x="{m}" y="{H - 58 + 22 * i}" font-size="13" letter-spacing="1" fill="{t["ink"]}" fill-opacity=".6">{s}</text>'
                    for i, s in enumerate(["AI ENGINEER &amp; FULL-STACK DEVELOPER", "INDIA"]))
     return svg(W, H, HERO_TITLE, HERO_DESC, css + scan_css,
-               f'<rect width="{W}" height="{H}" rx="6" fill="{t["paper"]}"/>' + face + bio + foot)
+               paper_tab(W, H, t["paper"], top=True) + face + bio + foot)
 
 
 # ---------------------------------------------------------------- project cards (built with the hero)
@@ -576,21 +585,54 @@ LINKS = [("site", "kedhar.pages.dev", "https://kedhar.pages.dev", "globe"),
          ("kaggle", "kaggle", "https://www.kaggle.com/kedhareswernaidu", "k")]
 
 
-def link_badge(t, n, label, icon):
-    W, H = round(54 + len(label) * 10.2 + 16), 44
-    ink, chip = t["ink"], t["chips"][n % 6]
+def link_mark(t, icon, cx, cy, chip, k=1):
+    ink = t["ink"]
     if icon == "globe":
-        mark = (f'<circle cx="23" cy="22" r="9" fill="none" stroke="{ink}" stroke-width="1.8"/>'
-                f'<ellipse cx="23" cy="22" rx="4" ry="9" fill="none" stroke="{ink}" stroke-width="1.6"/>'
-                f'<line x1="14" y1="22" x2="32" y2="22" stroke="{ink}" stroke-width="1.6"/>')
+        return (f'<circle cx="{cx}" cy="{cy}" r="{6.5 * k}" fill="none" stroke="{ink}" stroke-width="{1.4 * k}"/>'
+                f'<ellipse cx="{cx}" cy="{cy}" rx="{2.8 * k}" ry="{6.5 * k}" fill="none" stroke="{ink}" stroke-width="{1.2 * k}"/>'
+                f'<line x1="{cx - 6.5 * k}" y1="{cy}" x2="{cx + 6.5 * k}" y2="{cy}" stroke="{ink}" stroke-width="{1.2 * k}"/>')
+    return (f'<rect x="{cx - 8 * k}" y="{cy - 8 * k}" width="{16 * k}" height="{16 * k}" rx="{3 * k}" fill="{ink}"/>'
+            f'<text x="{cx}" y="{cy + (4 if len(icon) == 1 else 3) * k}" text-anchor="middle" '
+            f'font-size="{(10 if len(icon) == 1 else 8.5) * k}" font-weight="700" fill="{chip}">{icon}</text>')
+
+
+def link_cells():
+    """Where each link sits in the 1200-wide row under the hero: chips left-aligned at the hero's 48px margin with the
+    bio chips' 6px gap. Each link is its own image (GitHub lets an image link to one address), so the row is cut into
+    cells at the middle of each gap; the last cell runs to the right edge. Returns (cell_x, cell_w, chip_w) per link."""
+    x, chips = 48, []
+    for _, label, _, _ in LINKS:
+        w = 26 + len(label) * 9.4 + 12
+        chips.append((x, w))
+        x += w + 6
+    cuts = [0] + [cx + w + 3 for cx, w in chips[:-1]] + [1200]
+    return [(cuts[i], cuts[i + 1] - cuts[i], chips[i][1], chips[i][0] - cuts[i]) for i in range(len(chips))]
+
+
+def link_widths():
+    """The README width attribute for each cell, in %, summing to just under 100 so the row never wraps."""
+    pct = [round(w / 12, 2) for _, w, _, _ in link_cells()]
+    pct[-1] = round(100 - sum(pct[:-1]) - .05, 2)
+    return pct
+
+
+def link_badge(t, n, label, icon, narrow=False):
+    """One cell of the row of links that closes the hero: paper, with a chip drawn like the hero's bio chips.
+    Phones see the same cells at a third of the size, so there each shows only its mark, a little larger."""
+    ink, chip, last = t["ink"], t["chips"][n % 6], len(LINKS) - 1
+    _, W, cw, x = link_cells()[n]
+    if narrow:
+        # icons pack together, 24 apart: right-aligned in the first cells, left-aligned in the last (wide) one
+        H, size = 120, 96
+        ix = 12 if n == last else W - size - 12
+        body = (f'<rect x="{ix:.1f}" y="10" width="{size}" height="{size}" rx="16" fill="{chip}"/>'
+                + link_mark(t, icon, ix + size / 2, 10 + size / 2, chip, k=3.8))
     else:
-        mark = (f'<rect x="12" y="11" width="22" height="22" rx="5" fill="{ink}"/>'
-                f'<text x="23" y="27" text-anchor="middle" font-size="{13 if len(icon) == 1 else 11}" font-weight="700" '
-                f'fill="{chip}">{icon}</text>')
-    return svg(W, H, label, f"Link: {label}", "",
-               f'<rect width="{W}" height="{H}" rx="8" fill="{chip}"/>{mark}'
-               f'<text x="44" y="28" font-size="17" fill="{ink}">{esc(label)}</text>'
-               f'<text x="{W - 14}" y="27" text-anchor="end" font-size="13" fill="{ink}" fill-opacity=".55">↗</text>')
+        H = 50
+        body = (f'<rect x="{x:.1f}" y="0" width="{cw:.1f}" height="30" rx="5" fill="{chip}"/>'
+                + link_mark(t, icon, x + 14, 15, chip)
+                + f'<text x="{x + 27:.1f}" y="20" font-size="15" fill="{ink}">{esc(label)}</text>')
+    return svg(round(W, 1), H, label, f"Link: {label}", "", paper_tab(round(W, 1), H, t["paper"], left=n == 0, right=n == last) + body)
 
 
 # ---------------------------------------------------------------- training log (daily Action)
@@ -612,31 +654,39 @@ def api(url, token, data=None):
             time.sleep(min(max(wait, 5), 120))
 
 
+def fetch_contributions():
+    """GitHub's own contribution calendar, the one on the profile: {date: (count, level 0-4)}. Public page, no token."""
+    import re
+    req = urllib.request.Request(f"https://github.com/users/{USER}/contributions", headers={"User-Agent": USER})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        html = r.read().decode("utf-8")
+    cells = re.findall(r'data-date="([\d-]+)" id="(contribution-day-component-[\d-]+)" data-level="(\d)"', html)
+    tips = dict(re.findall(r'for="(contribution-day-component-[\d-]+)"[^>]*>([^<]*)</tool-tip>', html))
+    if len(cells) < 360:
+        raise SystemExit(f"contribution calendar changed shape: {len(cells)} days found")
+    out = {}
+    for day, cid, level in cells:
+        n = re.match(r"(\d[\d,]*) contribution", tips.get(cid, ""))
+        out[day] = (int(n.group(1).replace(",", "")) if n else 0, int(level))
+    return out
+
+
 def fetch_training(token, today):
-    # The contribution calendar API reports 0 for this account, so count public commits via search instead.
-    start = today - dt.timedelta(days=371)
-    shas, counts = set(), {}
-    m = dt.date(start.year, start.month, 1)
-    while m <= today:
-        nxt = dt.date(m.year + m.month // 12, m.month % 12 + 1, 1)
-        q = f"author:{USER} committer-date:{m}..{nxt - dt.timedelta(days=1)} is:public"  # public only, whatever the token can see
-        for page in range(1, 11):  # shortcut: search caps at 1,000 commits per month; split by week if a month ever exceeds it
-            res = api("https://api.github.com/search/commits?" + urllib.parse.urlencode(
-                {"q": q, "per_page": 100, "page": page}), token)
-            for it in res["items"]:
-                if it["sha"] not in shas:
-                    shas.add(it["sha"])
-                    day = dt.date.fromisoformat(it["commit"]["committer"]["date"][:10])
-                    counts[day] = counts.get(day, 0) + 1
-            time.sleep(6)  # stay under the search rate limit
-            if len(res["items"]) < 100:
-                break
-        m = nxt
-    repos = api("https://api.github.com/graphql", token, {"query": f"""{{user(login:"{USER}"){{repositories(
-        ownerAffiliations:OWNER,privacy:PUBLIC,first:100,orderBy:{{field:STARGAZERS,direction:DESC}})
-        {{totalCount nodes{{stargazerCount}}}}}}}}"""})["data"]["user"]["repositories"]
-    return {"counts": {d.isoformat(): n for d, n in sorted(counts.items())}, "repos": repos["totalCount"],
-            "stars": sum(n["stargazerCount"] for n in repos["nodes"]), "today": today.isoformat()}
+    cal = fetch_contributions()
+    stars = total = 0
+    after = "null"
+    while True:  # every public repo the account owns, 100 at a time
+        repos = api("https://api.github.com/graphql", token, {"query": f"""{{user(login:"{USER}"){{repositories(
+            ownerAffiliations:OWNER,privacy:PUBLIC,first:100,after:{after})
+            {{totalCount pageInfo{{hasNextPage endCursor}} nodes{{stargazerCount}}}}}}}}"""})["data"]["user"]["repositories"]
+        total = repos["totalCount"]
+        stars += sum(n["stargazerCount"] for n in repos["nodes"])
+        if not repos["pageInfo"]["hasNextPage"]:
+            break
+        after = json.dumps(repos["pageInfo"]["endCursor"])
+    today = max(dt.date.fromisoformat(d) for d in cal)  # the calendar's own "today" (UTC on GitHub's side)
+    return {"counts": {d: n for d, (n, _) in sorted(cal.items()) if n}, "levels": {d: lv for d, (_, lv) in sorted(cal.items())},
+            "repos": total, "stars": stars, "today": today.isoformat()}
 
 
 def streaks(counts, today):
@@ -651,7 +701,17 @@ def streaks(counts, today):
     return cur, best
 
 
-GLYPHS = [(0, "·", .3), (1, "░", 1), (3, "▒", 1), (6, "▓", 1), (10, "█", 1)]  # (min commits, glyph, opacity): shade blocks fill up as commits rise
+# GitHub's own five levels (0 = none, 4 = busiest quarter of active days), drawn as shade blocks that fill up.
+# The commit thresholds are only the fallback for data saved before levels were kept.
+GLYPHS = [(0, "·", .3), (1, "░", .3), (3, "▒", .52), (6, "▓", .76), (10, "█", 1)]  # (fallback min count, glyph, opacity)
+
+
+def cell(t, x, y, level, w=10.5, h=17):
+    """One day: a faint dot for none, otherwise a solid block whose strength is GitHub's level."""
+    _, _, o = GLYPHS[level]
+    if level == 0:
+        return f'<rect x="{x + w / 2 - 1.5:.1f}" y="{y + h / 2 - 1.5:.1f}" width="3" height="3" rx="1.5" fill="{t["ink"]}" fill-opacity="{o}"/>'
+    return f'<rect x="{x:.1f}" y="{y:.1f}" width="{w}" height="{h}" rx="2" fill="{t["accent"]}" fill-opacity="{o}"/>'
 
 
 def summarize(data):
@@ -662,15 +722,17 @@ def summarize(data):
     days = [first + dt.timedelta(days=i) for i in range((today - first).days + 1)]
     cur, best = streaks(counts, today)
     return {"today": today.isoformat(), "first": first.isoformat(),
-            "levels": "".join(str(max(i for i, (lo, _, _) in enumerate(GLYPHS) if counts.get(d, 0) >= lo)) for d in days),
-            "year": sum(n for d, n in counts.items() if d >= first), "cur": cur, "best": best,
+            "levels": "".join(str(data["levels"].get(d.isoformat(), 0)) if "levels" in data else
+                              str(max(i for i, (lo, _, _) in enumerate(GLYPHS) if counts.get(d, 0) >= lo)) for d in days),
+            "year": sum(n for d, n in counts.items() if first <= d <= today), "cur": cur, "best": best,
+            "active": sum(1 for d, n in counts.items() if first <= d <= today and n),
             "stars": data["stars"], "repos": data["repos"]}
 
 
 def training(t, s, narrow=False):
     """The year as a grid of characters. Wide: 53 weeks with the totals beside it. Narrow (phones): the last 26 weeks, totals below."""
     today, first = dt.date.fromisoformat(s["today"]), dt.date.fromisoformat(s["first"])
-    W, m, weeks, H = (440, 24, 26, 480) if narrow else (1200, 48, 53, 260)
+    W, m, weeks, H = (440, 24, 26, 440) if narrow else (1200, 48, 53, 260)
     cw, ch, gx, gy = 14.6, 22, m, 64
     skip = 53 - weeks  # narrow drops the oldest columns
     css = (".c{animation:fade .4s ease-out both}@keyframes fade{from{opacity:0}}"
@@ -682,37 +744,34 @@ def training(t, s, narrow=False):
             i = (col + skip) * 7 + row
             if i >= len(s["levels"]):
                 break
-            _, g, o = GLYPHS[int(s["levels"][i])]
-            fill = t["ink"] if g == "·" else t["accent"]
-            cells.append(f'<text x="{gx + col * cw:.1f}" y="{gy + row * ch}" font-size="15" fill="{fill}" fill-opacity="{o}">{g}</text>')
+            cells.append(cell(t, gx + col * cw, gy - 14 + row * ch, int(s["levels"][i])))
         start = first + dt.timedelta(days=(col + skip) * 7)
         if start.day <= 7:
             cells.append(f'<text x="{gx + col * cw:.1f}" y="{gy - 26}" font-size="12" fill="{t["ink"]}" fill-opacity=".5">{start.strftime("%b").upper()}</text>')
         body.append(f'<g class="c" style="animation-delay:{col * .025:.3f}s">{"".join(cells)}</g>')
     body.append(f'<rect class="scan" x="{gx - 3}" y="{gy - 16}" width="{cw:.0f}" height="{7 * ch}" fill="{t["accent"]}" fill-opacity=".12"/>')
     cur, best = s["cur"], s["best"]
-    stats = [(f"{s['year']:,}", "commits, 12 mo" if narrow else "commits"), (f"{cur} day{'s' * (cur != 1)}", "current streak"),
-             (f"{best} days", "longest streak"), (f"{s['stars']}", "stars")]
+    stats = [(f"{s['year']:,}", "contributions"), (f"{s.get('active', 0)}", "active days"),
+             (f"{cur} day{'s' * (cur != 1)}", "current streak"), (f"{best} day{'s' * (best != 1)}", "longest streak")]
     for k, (v, label) in enumerate(stats):
         # 26px keeps "168 days" (~125px wide in mono) clear of the next column even at 3-digit streaks
-        x, y = (m + (k % 2) * 200, 342 + (k // 2) * 82) if narrow else (868 + (k % 2) * 150, 74 + (k // 2) * 82)
+        x, y = (m + (k % 2) * 200, 296 + (k // 2) * 76) if narrow else (868 + (k % 2) * 150, 74 + (k // 2) * 82)
         body += [f'<text x="{x}" y="{y}" font-size="26" font-weight="700" fill="{t["accent"] if k == 0 else t["ink"]}">{v}</text>',
                  f'<text x="{x}" y="{y + 22}" font-size="12" letter-spacing="1" fill="{t["ink"]}" fill-opacity=".6">{label.upper()}</text>']
     # the key draws each level in the grid's own glyph, size and colour, so it reads like GitHub's "less ... more"
     ky = gy + 7 * ch + 22
-    key = [f'<text x="{gx}" y="{ky}" font-size="13" fill="{t["ink"]}" fill-opacity=".6">COMMITS A DAY</text>']
-    for j, (lo, g, o) in enumerate(GLYPHS):
-        x = gx + j * 74 if narrow else gx + 130 + j * 66
-        label = f"{lo}+" if j == len(GLYPHS) - 1 else (f"{lo}" if j == 0 else f"{lo}-{GLYPHS[j + 1][0] - 1}")
-        kx = ky + 24 if narrow else ky
-        key.append(f'<text x="{x}" y="{kx}" font-size="15" fill="{t["ink"] if g == "·" else t["accent"]}" fill-opacity="{o}">{g}</text>'
-                   f'<text x="{x + 15}" y="{kx}" font-size="13" fill="{t["ink"]}" fill-opacity=".6">{label}</text>')
+    key = [f'<text x="{gx}" y="{ky}" font-size="13" letter-spacing="1" fill="{t["ink"]}" fill-opacity=".6">LESS</text>']
+    for j in range(len(GLYPHS)):
+        key.append(cell(t, gx + 50 + j * cw, ky - 13, j, h=15))
+    key.append(f'<text x="{gx + 58 + 5 * cw:.1f}" y="{ky}" font-size="13" letter-spacing="1" fill="{t["ink"]}" fill-opacity=".6">MORE</text>')
     body += key
-    rx, ry = (gx, ky + 52) if narrow else (868, ky)
-    body.append(f'<text x="{rx}" y="{ry}" font-size="13" fill="{t["ink"]}" fill-opacity=".6">{s["repos"]} PUBLIC REPOS</text>')
+    rx, ry, anchor = (W - m, ky, "end") if narrow else (W - m, ky, "end")
+    body.append(f'<text x="{rx}" y="{ry}" text-anchor="{anchor}" font-size="13" letter-spacing="1" fill="{t["ink"]}" fill-opacity=".6">'
+                f'{s["repos"]} PUBLIC REPOS · {s["stars"]} STARS</text>')
     span = "6 months" if narrow else "12 months"
-    return svg(W, H, "Activity", f"Public commits over the last {span} drawn as a grid of characters: {s['year']} commits in 12 months, "
-               f"current streak {cur} day{'s' * (cur != 1)}, longest streak {best} day{'s' * (best != 1)}, {s['stars']} stars, {s['repos']} public repos.",
+    return svg(W, H, "Activity", f"GitHub contributions over the last {span} drawn as a grid of shade blocks: {s['year']:,} contributions "
+               f"in 12 months on {s.get('active', 0)} days, current streak {cur} day{'s' * (cur != 1)}, longest streak {best} day{'s' * (best != 1)}, "
+               f"{s['repos']} public repos, {s['stars']} stars.",
                css, "".join(body))
 
 
@@ -731,6 +790,7 @@ def write_readme_parts():
         (OUT / "projects" / f"{p['slug']}.svg").write_text(sticker_single(t, p["slug"]), encoding="utf-8")
     for n, (key, label, _, icon) in enumerate(LINKS):
         (OUT / "links" / f"{key}.svg").write_text(link_badge(t, n, label, icon), encoding="utf-8")
+        (OUT / "links" / f"{key}-narrow.svg").write_text(link_badge(t, n, label, icon, narrow=True), encoding="utf-8")
 
 
 def write_training(s):

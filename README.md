@@ -1,13 +1,9 @@
+<!-- hero and the row of links under it are one card: four link images cut to fit together, no spaces between them -->
+<p align="center">
 <picture>
   <source media="(max-width: 600px)" srcset="./assets/hero-narrow-dark.svg">
   <img alt="Kedhareswer Naidu, AI Engineer and Full-Stack Developer, India. ASCII portrait with the text: I build LLM apps, RAG pipelines and computer vision, and ship them full-stack. Software Developer at DiligenceVault. #1 of 1,186 authors on 21st.dev. Open to AI research collaborations." src="./assets/hero-dark.svg" width="100%">
-</picture>
-
-<p align="center">
-  <a href="https://kedhar.pages.dev"><img alt="kedhar.pages.dev" src="./assets/links/site.svg" height="40"></a>
-  <a href="https://21st.dev/@kedhareswer"><img alt="21st.dev" src="./assets/links/21st.svg" height="40"></a>
-  <a href="https://linkedin.com/in/kedhareswernaidu"><img alt="LinkedIn" src="./assets/links/linkedin.svg" height="40"></a>
-  <a href="https://www.kaggle.com/kedhareswernaidu"><img alt="Kaggle" src="./assets/links/kaggle.svg" height="40"></a>
+</picture><br><a href="https://kedhar.pages.dev"><picture><source media="(max-width: 600px)" srcset="./assets/links/site-narrow.svg"><img alt="kedhar.pages.dev" src="./assets/links/site.svg" width="19.95%"></picture></a><a href="https://21st.dev/@kedhareswer"><picture><source media="(max-width: 600px)" srcset="./assets/links/21st-narrow.svg"><img alt="21st.dev" src="./assets/links/21st.svg" width="9.93%"></picture></a><a href="https://linkedin.com/in/kedhareswernaidu"><picture><source media="(max-width: 600px)" srcset="./assets/links/linkedin-narrow.svg"><img alt="LinkedIn" src="./assets/links/linkedin.svg" width="9.93%"></picture></a><a href="https://www.kaggle.com/kedhareswernaidu"><picture><source media="(max-width: 600px)" srcset="./assets/links/kaggle-narrow.svg"><img alt="Kaggle" src="./assets/links/kaggle.svg" width="60.14%"></picture></a>
 </p>
 
 <p align="center">
