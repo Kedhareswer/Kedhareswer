@@ -1,13 +1,16 @@
 """Build the animated SVGs behind the profile README ("Kedhar, tokenized").
 
-    python scripts/build.py            hero (needs Pillow, run locally)
-    python scripts/build.py training   training log (stdlib only; needs GITHUB_TOKEN, run by the daily Action)
+    python scripts/build.py            hero and project cards, wide and phone layouts (needs Pillow, run locally)
+    node scripts/shots.cjs             re-take the project screenshots used as card art (needs Playwright)
+    python scripts/build.py training   activity cards (stdlib only; needs GITHUB_TOKEN, run by the daily Action)
+    python scripts/build.py training --cached   redraw the activity cards from assets/training.json, no network
 
 Each asset is written as assets/<name>-dark.svg and assets/<name>-light.svg for <picture>.
 Animations only use "from" keyframes, so the static style is the final frame and
 prefers-reduced-motion just switches them off.
 """
 import datetime as dt
+import functools
 import hashlib
 import json
 import os
@@ -58,11 +61,11 @@ def svg(w, h, title, desc, css, body):
             f'@media (prefers-reduced-motion:reduce){{*{{animation:none!important}}}}</style>{body}</svg>\n')
 
 
-def frame(t, w, h, left, right):
+def frame(t, w, h, left, right, m=48):
     return (f'<rect width="{w}" height="{h}" rx="6" fill="{t["paper"]}"/>'
-            f'<text x="48" y="50" font-size="14" fill="{t["ink"]}" fill-opacity=".6">{esc(left)}</text>'
-            f'<text x="{w - 48}" y="50" text-anchor="end" font-size="14" fill="{t["ink"]}" fill-opacity=".6">{esc(right)}</text>'
-            f'<line x1="48" y1="66" x2="{w - 48}" y2="66" stroke="{t["rule"]}" stroke-opacity=".2"/>')
+            f'<text x="{m}" y="50" font-size="14" fill="{t["ink"]}" fill-opacity=".6">{esc(left)}</text>'
+            f'<text x="{w - m}" y="50" text-anchor="end" font-size="14" fill="{t["ink"]}" fill-opacity=".6">{esc(right)}</text>'
+            f'<line x1="{m}" y1="66" x2="{w - m}" y2="66" stroke="{t["rule"]}" stroke-opacity=".2"/>')
 
 
 def token_id(tok):
@@ -70,78 +73,330 @@ def token_id(tok):
     return int(hashlib.md5(tok.encode()).hexdigest(), 16) % 50000
 
 
-def hero(t):
-    from PIL import Image, ImageOps  # only the hero needs it; the Action never builds the hero
+CROP = (130, 280, 590, 730)  # tight head crop of Assests/me.png
 
-    W, H = 1200, 600
-    ink, accent = t["ink"], t["accent"]
-    # ascii portrait: tight head crop; the backdrop is pure red with blue just above green, red-lit skin is not
-    im = Image.open(ROOT / "Assests" / "me.png").convert("RGB").crop((130, 280, 590, 730))
-    cols, rows, cw, chh = 96, 60, 5, 8.2
-    im = im.resize((cols, rows), Image.LANCZOS)
-    fg = Image.new("L", im.size, 0)
-    for xy in ((c, r) for c in range(cols) for r in range(rows)):
-        R, G, B = im.getpixel(xy)
-        fg.putpixel(xy, 0 if (R > 20 and G < .18 * R + 2 and B - G >= 3) else 255)
-    # light paper needs the face's tones spread out to read; on dark paper a plain stretch looks closer to the photo
-    gray = (ImageOps.equalize(im.convert("L"), mask=fg) if t is THEMES["light"]
-            else ImageOps.autocontrast(im.convert("L"), cutoff=2))
-    ramp = t["ramp"]
-    lines = []
-    for r in range(rows):
-        row = ""
-        for c in range(cols):
-            v = gray.getpixel((c, r)) / 255
-            row += " " if not fg.getpixel((c, r)) else ramp[min(len(ramp) - 1, int(v * len(ramp)))]
-        lines.append(row.rstrip())
-    px, py = 690, 76
-    css = (".row{animation:dec .5s steps(3) both}@keyframes dec{from{opacity:0}}"
-           ".scr{animation:out .5s steps(3) both}@keyframes out{to{opacity:0}}"
-           f".scan{{animation:scan 5s {EASE} 2.4s infinite both}}"
-           f"@keyframes scan{{from{{transform:translateY(0)}}to{{transform:translateY({rows * chh}px)}}}}"
-           f".chip{{animation:chip .45s {EASE} both}}@keyframes chip{{from{{opacity:0;transform:translateY(14px)}}}}"
-           ".ltr{stroke-dasharray:1;animation:draw 1s ease-out both}@keyframes draw{from{stroke-dashoffset:1}}"
-           ".blink{animation:blink 1s steps(1) infinite}@keyframes blink{50%{opacity:0}}")
-    body = [frame(t, W, H, "FIG. 01 — SELF, TOKENIZED", "kedhar.pages.dev")]
-    junk = "!<>[]{}/\\|=+*^?#_01"
-    seed = 5
+
+@functools.lru_cache(None)
+def backdrop():
+    """Mask of the red backdrop (255 = backdrop) at full crop resolution.
+
+    The backdrop is red with a little blue (B ~ 7% of R); red-lit skin has almost none. Testing that on a
+    blurred copy and keeping only the backdrop that reaches the crop's edge stops the red-lit cheek and jaw
+    from being cut out of the face.
+    """
+    from PIL import Image, ImageFilter
+    im = Image.open(ROOT / "Assests" / "me.png").convert("RGB").crop(CROP)
+    w, h = im.size
+    px = im.filter(ImageFilter.BoxBlur(3)).load()
+    cand = [[R > 30 and G < .18 * R + 2 and B >= .055 * R for R, G, B in (px[x, y] for x in range(w))] for y in range(h)]
+    mask = Image.new("L", (w, h), 0)
+    out = mask.load()
+    todo = [(x, y) for x in range(w) for y in (0, h - 1)] + [(x, y) for y in range(h) for x in (0, w - 1)]
+    while todo:
+        x, y = todo.pop()
+        if 0 <= x < w and 0 <= y < h and cand[y][x] and not out[x, y]:
+            out[x, y] = 255
+            todo += [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]
+    return mask
+
+
+def portrait(t, cols, rows):
+    """The ascii portrait as a list of strings, spaces where the backdrop was."""
+    from PIL import Image, ImageOps  # only the hero needs Pillow; the Action never builds the hero
+    im = Image.open(ROOT / "Assests" / "me.png").convert("RGB").crop(CROP).resize((cols, rows), Image.LANCZOS)
+    fg = backdrop().resize((cols, rows), Image.BOX).point(lambda v: 0 if v > 127 else 255)
+    # spread the face's own tones across the whole ramp; a plain stretch leaves the face murky on either paper
+    gray = ImageOps.equalize(im.convert("L"), mask=fg)
+    ramp = t["ramp"].strip()  # no blank step, so highlights and hair never leave holes in the face
+    return ["".join(ramp[min(len(ramp) - 1, int(gray.getpixel((c, r)) / 255 * len(ramp)))] if fg.getpixel((c, r)) else " "
+                    for c in range(cols)).rstrip() for r in range(rows)]
+
+
+PORTRAIT_CSS = (
+    # noise: three scrambled frames take turns until the scan line reaches their row
+    ".nz{opacity:0;animation:nz .36s steps(1) infinite,gone .2s linear forwards}"
+    "@keyframes nz{0%{opacity:1}33.3%{opacity:0}}@keyframes gone{to{opacity:0}}"
+    # the real row lands as the line crosses it, lit in the accent colour for a moment. Keep these steps
+    # visibly long: Chrome skips repainting an SVG <img> for a change that starts and ends between two frames
+    ".row{animation:land .25s ease-out both,lit .8s ease-out both}"
+    "@keyframes land{from{opacity:0}}@keyframes lit{from{fill:var(--accent)}}"
+    ".scan{opacity:0}")
+
+
+def portrait_svg(t, lines, px, py, cw, chh, fs, start, sweep):
+    """Rows of noise that a scan line sweeps once, top to bottom, resolving each row into the face as it passes.
+
+    The resting state is the finished face with no noise and no line, so reduced motion just shows the face.
+    """
+    ink, accent, junk = t["ink"], t["accent"], "!<>[]{}/\\|=+*^?#_01ksxz"
+    top, bottom = py - 6, py + 20 + (len(lines) - 1) * chh + 10  # line travel, past the first and last rows
+    width = max(map(len, lines)) * cw
+    seed, body = 7, []
     for r, row in enumerate(lines):
+        if not row.strip():
+            continue
         y = py + 20 + r * chh
-        d = .35 + r * .028
-        scr = ""
-        for ch in row:
-            seed = (seed * 1103515245 + 12345) % 2 ** 31
-            scr += " " if ch == " " else junk[seed % len(junk)]
-        tl = f'textLength="{len(row) * cw:.1f}" lengthAdjust="spacingAndGlyphs"' if row.strip() else ""
-        body.append(f'<text class="scr" x="{px}" y="{y}" font-size="8.4" fill="{accent}" xml:space="preserve" {tl} '
-                    f'style="animation-delay:{d:.2f}s">{esc(scr)}</text>'
-                    f'<text class="row" x="{px}" y="{y}" font-size="8.4" fill="{ink}" xml:space="preserve" {tl} '
-                    f'style="animation-delay:{d + .25:.2f}s">{esc(row)}</text>')
-    body.append(f'<rect class="scan" x="{px - 6}" y="{py}" width="{cols * cw + 12:.0f}" height="10" fill="{accent}" fill-opacity=".4"/>')
-    s, gap = .92, 20
+        at = start + sweep * (y - fs * .35 - top) / (bottom - top)  # when the line crosses the row's middle
+        tl = f'textLength="{len(row) * cw:.1f}" lengthAdjust="spacingAndGlyphs"'
+        for f in range(3):
+            noise = ""
+            for ch in row:
+                seed = (seed * 1103515245 + 12345) % 2 ** 31
+                noise += " " if ch == " " else junk[(seed >> 8) % len(junk)]
+            body.append(f'<text class="nz" x="{px}" y="{y:.1f}" font-size="{fs}" fill="{ink}" fill-opacity=".42" '
+                        f'xml:space="preserve" {tl} style="animation-delay:{-.12 * f:.2f}s,{at:.2f}s">{esc(noise)}</text>')
+        body.append(f'<text class="row" x="{px}" y="{y:.1f}" font-size="{fs}" fill="{ink}" xml:space="preserve" {tl} '
+                    f'style="animation-delay:{at:.2f}s">{esc(row)}</text>')
+    trail = f"trail{int(px)}"
+    body.append(f'<defs><linearGradient id="{trail}" x1="0" y1="1" x2="0" y2="0">'
+                f'<stop offset="0" stop-color="{accent}" stop-opacity=".35"/><stop offset="1" stop-color="{accent}" stop-opacity="0"/></linearGradient>'
+                f'<clipPath id="clip{int(px)}"><rect x="{px - 8}" y="{py}" width="{width + 16:.0f}" height="{bottom - py:.0f}"/></clipPath></defs>'
+                f'<g clip-path="url(#clip{int(px)})"><g class="scan" style="animation:scan{int(px)} {sweep}s linear {start}s both">'
+                f'<rect x="{px - 8}" y="-44" width="{width + 16:.0f}" height="44" fill="url(#{trail})"/>'
+                f'<rect x="{px - 8}" y="-1.5" width="{width + 16:.0f}" height="3" fill="{accent}"/></g></g>')
+    css = (f"@keyframes scan{int(px)}{{0%{{transform:translateY({top:.0f}px);opacity:1}}"
+           f"90%{{opacity:1}}100%{{transform:translateY({bottom:.0f}px);opacity:0}}}}")
+    return "".join(body), css
+
+
+HERO_CSS = (f".chip{{animation:chip .45s {EASE} both}}@keyframes chip{{from{{opacity:0;transform:translateY(14px)}}}}"
+            ".ltr{stroke-dasharray:1;animation:draw 1s ease-out both}@keyframes draw{from{stroke-dashoffset:1}}"
+            ".blink{animation:blink 1s steps(1) infinite}@keyframes blink{50%{opacity:0}}")
+
+
+def name_and_bio(t, x0, y0, s, gap, right):
+    """KEDHAR drawn stroke by stroke, the tokenize() prompt, then the bio as chips wrapping at `right`."""
+    ink, body = t["ink"], []
     for i, ch in enumerate("KEDHAR"):
-        x = 48 + i * (60 * s + gap)
+        x = x0 + i * (60 * s + gap)
         body += [f'<path class="ltr" d="{d}" pathLength="1" fill="none" stroke="{ink}" stroke-width="{9 / s:.2f}" '
-                 f'transform="translate({x:.1f} 120) scale({s})" style="animation-delay:{i * .1:.1f}s"/>' for d in LETTERS[ch]]
-    body.append(f'<text x="48" y="274" font-size="15" fill="{ink}">&gt; tokenize(<tspan fill="{accent}">"kedhar"</tspan>)'
+                 f'transform="translate({x:.1f} {y0}) scale({s})" style="animation-delay:{i * .1:.1f}s"/>' for d in LETTERS[ch]]
+    y = y0 + 100 * s + 62
+    body.append(f'<text x="{x0}" y="{y:.0f}" font-size="15" fill="{ink}">&gt; tokenize(<tspan fill="{t["accent"]}">"kedhar"</tspan>)'
                 f'<tspan class="blink">▌</tspan></text>')
-    x, y, delay = 48, 312, .9
+    x, y, delay = x0, y + 38, .9
     for k, tok in enumerate(BIO):
         w = max(len(tok), 2) * 9.4 + 14
-        if x + w > 640:
-            x, y = 48, y + 62
+        if x + w > right:
+            x, y = x0, y + 62
         body.append(f'<g class="chip" style="animation-delay:{delay:.2f}s">'
-                    f'<rect x="{x}" y="{y}" width="{w:.0f}" height="30" rx="5" fill="{t["chips"][k % 6]}"/>'
-                    f'<text x="{x + 7}" y="{y + 20}" font-size="15" fill="{ink}" xml:space="preserve">{esc(tok)}</text>'
-                    f'<text x="{x + 7}" y="{y + 46}" font-size="11" fill="{ink}" fill-opacity=".5">{token_id(tok)}</text></g>')
+                    f'<rect x="{x}" y="{y:.0f}" width="{w:.0f}" height="30" rx="5" fill="{t["chips"][k % 6]}"/>'
+                    f'<text x="{x + 7}" y="{y + 20:.0f}" font-size="15" fill="{ink}" xml:space="preserve">{esc(tok)}</text>'
+                    f'<text x="{x + 7}" y="{y + 46:.0f}" font-size="11" fill="{ink}" fill-opacity=".5">{token_id(tok)}</text></g>')
         x += w + 6
         delay += .12
-    body.append(f'<text x="48" y="{H - 44}" font-size="14" fill="{ink}" fill-opacity=".6">'
-                f'{len(BIO)} TOKENS · AI ENGINEER &amp; FULL-STACK DEVELOPER · MADANAPALLI, IN</text>')
-    return svg(W, H, "Kedhar, tokenized",
-               "An ASCII portrait of Kedhar decodes from scrambled characters while a scan line passes over it. "
-               "Beside it the name KEDHAR draws itself and his bio appears as tokenizer chips: " + "".join(BIO),
-               css, "".join(body))
+    return "".join(body), y + 62
+
+
+HERO_TITLE = "Kedhar, tokenized"
+HERO_DESC = ("An ASCII portrait of Kedhar starts as scrambled characters; a scan line sweeps down once and each row "
+             "resolves into his face as it passes. Beside it the name KEDHAR draws itself and his bio appears as "
+             "tokenizer chips: " + "".join(BIO))
+
+
+def hero(t):
+    W, H = 1200, 600
+    css = f":root{{--accent:{t['accent']}}}" + PORTRAIT_CSS + HERO_CSS
+    face, scan_css = portrait_svg(t, portrait(t, 96, 60), 690, 76, 5, 8.2, 8.4, start=.7, sweep=3.4)
+    bio, _ = name_and_bio(t, 48, 120, .92, 20, 640)
+    foot = (f'<text x="48" y="{H - 44}" font-size="14" fill="{t["ink"]}" fill-opacity=".6">'
+            f'{len(BIO)} TOKENS · AI ENGINEER &amp; FULL-STACK DEVELOPER · MADANAPALLI, IN</text>')
+    return svg(W, H, HERO_TITLE, HERO_DESC, css + scan_css,
+               frame(t, W, H, "FIG. 01 — SELF, TOKENIZED", "kedhar.pages.dev") + face + bio + foot)
+
+
+def hero_narrow(t):
+    """Phone layout: portrait on top, then name and bio, at a width where the text stays readable on a phone."""
+    W, m, cols, rows, cw = 440, 24, 72, 45, 5
+    css = f":root{{--accent:{t['accent']}}}" + PORTRAIT_CSS + HERO_CSS
+    face, scan_css = portrait_svg(t, portrait(t, cols, rows), (W - cols * cw) / 2, 70, cw, 8.2, 8.4, start=.7, sweep=3)
+    bio, y = name_and_bio(t, m, 70 + 20 + rows * 8.2 + 28, .8, 14, W - m)
+    H = round(y + 84)
+    foot = "".join(f'<text x="{m}" y="{H - 58 + 22 * i}" font-size="13" fill="{t["ink"]}" fill-opacity=".6">{s}</text>'
+                   for i, s in enumerate([f"{len(BIO)} TOKENS · MADANAPALLI, IN", "AI ENGINEER &amp; FULL-STACK DEVELOPER"]))
+    return svg(W, H, HERO_TITLE, HERO_DESC, css + scan_css,
+               frame(t, W, H, "FIG. 01 — SELF, TOKENIZED", "kedhar.pages.dev", m) + face + bio + foot)
+
+
+# ---------------------------------------------------------------- project cards (built with the hero)
+
+# A set of collectible cards, one per project. Only facts the README already states publicly; private repos add nothing.
+# Card art is a screenshot of each project's `shot` page, kept in assets/shots/<slug>.jpg (node scripts/shots.cjs); without one,
+# the art window falls back to a generated pattern.
+PROJECTS = [
+    dict(slug="21st", shot="https://21st.dev/@kedhareswer", name="21st.dev catalog", url="https://21st.dev/@kedhareswer", link="21st.dev/@kedhareswer", kind="live",
+         type="COMPONENT LIBRARY", rarity="LEGENDARY", pitch="118 free React components, published on 21st.dev.",
+         tags=["React", "Tailwind", "shadcn/ui", "Three.js"], metric=("#1", "of 1,186 authors")),
+    dict(slug="brain", shot="https://kedhar-brain.vercel.app", name="Kedhar Brain", url="https://kedhar-brain.vercel.app", link="kedhar-brain.vercel.app", kind="live",
+         type="AGENT PLATFORM", rarity="HOLO", pitch="My notes as an agentic platform.",
+         tags=["OKF bundle", "MCP tools", "Claude Agents"]),
+    dict(slug="thesisflow", shot="https://thesisflow-ai.vercel.app/", name="ThesisFlow-AI", url="https://thesisflow-ai.vercel.app/", link="thesisflow-ai.vercel.app", kind="live",
+         type="RESEARCH WORKSPACE", rarity="HOLO", pitch="Cited AI chat, literature discovery and team planning.",
+         tags=["cited chat", "literature", "teams"]),
+    dict(slug="quantumpdf", shot="https://quantum-pdf.vercel.app", name="QuantumPDF", url="https://github.com/Kedhareswer/QuantumPDF_ChatApp_VectorDB",
+         link="github.com/Kedhareswer", kind="repo", type="RAG CHAT", rarity="HOLO",
+         pitch="Chat with documents, with hybrid search and citations.", tags=["TypeScript", "RAG", "vector DB"],
+         metric=("19+", "LLM providers")),
+    dict(slug="chess", shot="https://llm-chess-agentic.vercel.app/", name="LLM Agentic Chess", url="https://llm-chess-agentic.vercel.app/", link="llm-chess-agentic.vercel.app",
+         kind="live", type="AI ARENA", rarity="HOLO", pitch="LLMs play validated chess matches, rated by ELO.",
+         tags=["LLM agents", "ELO", "chess"]),
+    dict(slug="portfolio", shot="https://kedhar.pages.dev", name="kedhar.pages.dev", url="https://kedhar.pages.dev", link="kedhar.pages.dev", kind="live",
+         type="PORTFOLIO", rarity="HOLO", pitch="Work reel, case studies and a chatbot that answers as me.",
+         tags=["case studies", "chatbot"]),
+]
+SHOTS = ROOT / "assets" / "shots"
+FOIL = {"HOLO": ["#ff6a2b", "#ff5fa2", "#8a6bff", "#26c6ff", "#3ddc84", "#ffd23f", "#ff6a2b"],
+        "LEGENDARY": ["#a8740b", "#ffd44d", "#fff4c2", "#e0a91b", "#8f5f00", "#ffd44d", "#a8740b"]}
+CARDS_CSS = (f".card{{animation:deal .6s {EASE} both}}@keyframes deal{{from{{opacity:0;transform:translateY(18px)}}}}"
+             # the holo sheen: one diagonal glint crosses each card, then rests a few seconds
+             ".sheen{opacity:0;animation:sheen 7s ease-in-out infinite both}"
+             "@keyframes sheen{0%{opacity:1;transform:translateX(-420px)}24%{opacity:1;transform:translateX(420px)}"
+             "25%,100%{opacity:0;transform:translateX(420px)}}"
+             ".dot{animation:pulse 2.4s ease-in-out infinite}@keyframes pulse{50%{opacity:.25}}")
+
+
+def wrap(text, width):
+    lines, line = [], ""
+    for word in text.split():
+        if line and len(line) + 1 + len(word) > width:
+            lines.append(line)
+            line = word
+        else:
+            line = f"{line} {word}".strip()
+    return lines + [line]
+
+
+def card_art(slug, w, h):
+    """The screenshot as a data URI (an SVG shown through <img> may not fetch anything), or None."""
+    f = SHOTS / f"{slug}.jpg"
+    if not f.exists():
+        return None
+    import base64
+    return "data:image/jpeg;base64," + base64.b64encode(f.read_bytes()).decode()
+
+
+def pattern_art(t, slug, x, y, w, h, fs):
+    """Fallback art: contour rings of characters, seeded by the slug."""
+    seed = int(hashlib.md5(slug.encode()).hexdigest()[:6], 16)
+    import math
+    cw, ch = fs * .6, fs * 1.15
+    cols, rows = int(w / cw), int(h / ch)
+    cx, cy, k = cols * (.3 + (seed % 40) / 100), rows * (.35 + (seed % 30) / 100), .45 + (seed % 7) / 20
+    ramp, out = " .:-=+*#", []
+    for r in range(rows):
+        row = "".join(ramp[int((math.sin(math.hypot((c - cx) * .55, r - cy) * k + seed % 5) + 1) / 2 * (len(ramp) - .01))]
+                      for c in range(cols))
+        out.append(f'<text x="{x}" y="{y + (r + 1) * ch:.1f}" font-size="{fs}" fill="{t["ink"]}" fill-opacity=".35" '
+                   f'xml:space="preserve" textLength="{cols * cw:.1f}">{esc(row)}</text>')
+    return "".join(out)
+
+
+def barcode(slug, x, y, w, h, color):
+    bits = bin(int(hashlib.md5(slug.encode()).hexdigest(), 16))[2:]
+    out, cx, i = [], x, 0
+    while cx < x + w - 3:
+        bw = 1 + int(bits[i % len(bits)]) + int(bits[(i + 1) % len(bits)])
+        if i % 2 == 0:
+            out.append(f'<rect x="{cx:.1f}" y="{y}" width="{bw}" height="{h}" fill="{color}"/>')
+        cx, i = cx + bw, i + 1
+    return "".join(out)
+
+
+def card(t, i, p, x, y, compact=False):
+    """One card at (x, y). Full cards carry the effect text and type chips; compact cards (phones) drop them."""
+    ink, paper, accent = t["ink"], t["paper"], t["accent"]
+    W, H, pad = (190, 300, 12) if compact else (360, 520, 20)
+    s = 13 if compact else 0  # unused by full cards
+    uid = f"{p['slug']}{'c' if compact else ''}"
+    gold = p["rarity"] == "LEGENDARY"
+    o = [f'<g class="card" style="animation-delay:{.15 + i * .1:.2f}s">',
+         f'<defs><linearGradient id="foil{uid}" x1="0" y1="0" x2="1" y2="1">'
+         + "".join(f'<stop offset="{k / 6:.3f}" stop-color="{c}"/>' for k, c in enumerate(FOIL[p["rarity"]]))
+         + f'</linearGradient><linearGradient id="glint{uid}" x1="0" y1="0" x2="1" y2="0">'
+         f'<stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".55"/>'
+         f'<stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>'
+         f'<clipPath id="cut{uid}"><rect x="{x}" y="{y}" width="{W}" height="{H}" rx="{10 if compact else 16}"/></clipPath>']
+    ax, ay, aw, ah = (x + pad, y + (56 if compact else 88), W - 2 * pad, 104 if compact else 190)
+    o.append(f'<clipPath id="art{uid}"><rect x="{ax}" y="{ay}" width="{aw}" height="{ah}" rx="5"/></clipPath></defs>')
+    o.append(f'<rect x="{x}" y="{y}" width="{W}" height="{H}" rx="{10 if compact else 16}" fill="{paper}" '
+             f'stroke="url(#foil{uid})" stroke-width="{4 if compact else 6}"/>')
+    o.append(f'<rect x="{x + pad / 2 + 2}" y="{y + pad / 2 + 2}" width="{W - pad - 4}" height="{H - pad - 4}" rx="{6 if compact else 10}" '
+             f'fill="none" stroke="{ink}" stroke-opacity=".14"/>')
+    fs_meta = 10 if compact else 12
+    o.append(f'<text x="{x + pad}" y="{y + (28 if compact else 42)}" font-size="{fs_meta}" fill="{ink}" fill-opacity=".6">'
+             f'{"" if compact else "KDR "}{i + 1:02d}/{len(PROJECTS):02d}</text>')
+    o.append(f'<text x="{x + W - pad}" y="{y + (28 if compact else 42)}" text-anchor="end" font-size="{fs_meta}" letter-spacing="1" '
+             f'font-weight="700" fill="{"#b07a00" if gold and t is THEMES["light"] else "#ffd44d" if gold else ink}" '
+             f'fill-opacity="{1 if gold else .55}">{"★ " if gold else ""}{p["rarity"]}</text>')
+    o.append(f'<text x="{x + pad}" y="{y + (46 if compact else 74)}" font-size="{11 if compact else 20}" font-weight="700" '
+             f'letter-spacing="{.5 if compact else 1}" fill="{ink}">{esc(p["type"])}</text>')
+    # art window: screenshot (or pattern) with a faint holo wash
+    art = card_art(p["slug"], aw, ah)
+    o.append(f'<rect x="{ax}" y="{ay}" width="{aw}" height="{ah}" rx="5" fill="{ink}" fill-opacity=".06"/>')
+    o.append(f'<g clip-path="url(#art{uid})">' + (
+        f'<image href="{art}" x="{ax}" y="{ay}" width="{aw}" height="{ah}" preserveAspectRatio="xMidYMin slice"/>' if art
+        else pattern_art(t, p["slug"], ax + 6, ay + 2, aw - 12, ah - 8, 8 if compact else 10))
+        + f'<rect x="{ax}" y="{ay}" width="{aw}" height="{ah}" fill="url(#foil{uid})" fill-opacity=".12"/></g>')
+    o.append(f'<rect x="{ax}" y="{ay}" width="{aw}" height="{ah}" rx="5" fill="none" stroke="{ink}" stroke-opacity=".35"/>')
+    if p.get("metric"):  # the headline number sits on the art's top-right corner, like a card's power
+        v, label = p["metric"]
+        big, small = (20, 8) if compact else (34, 10)
+        bw = max(len(v) * big * .62, len(label) * small * .62) + (12 if compact else 20)
+        bh = (34 if compact else 58)
+        bx, by = ax + aw - bw - (6 if compact else 10), ay + (6 if compact else 10)
+        o.append(f'<rect x="{bx:.0f}" y="{by}" width="{bw:.0f}" height="{bh}" rx="5" fill="{paper}" stroke="url(#foil{uid})" stroke-width="2"/>'
+                 f'<text x="{bx + bw / 2:.0f}" y="{by + big * .95:.0f}" text-anchor="middle" font-size="{big}" font-weight="700" fill="{accent}">{esc(v)}</text>'
+                 f'<text x="{bx + bw / 2:.0f}" y="{by + bh - (5 if compact else 9)}" text-anchor="middle" font-size="{small}" letter-spacing=".5" '
+                 f'fill="{ink}" fill-opacity=".7">{esc(label.upper())}</text>')
+    # name plate
+    py_ = ay + ah + (10 if compact else 14)
+    ph = 28 if compact else 44
+    o.append(f'<rect x="{ax}" y="{py_}" width="{aw}" height="{ph}" rx="5" fill="{ink}"/>'
+             f'<text x="{ax + (8 if compact else 14)}" y="{py_ + (19 if compact else 29)}" font-size="{13 if compact else 21}" font-weight="700" '
+             f'fill="{paper}">{esc(p["name"])}</text>')
+    o.append(f'<circle class="dot" cx="{ax + aw - (10 if compact else 16)}" cy="{py_ + ph / 2}" r="{3 if compact else 4}" '
+             f'fill="{accent if p["kind"] == "live" else paper}"/>')
+    ly = py_ + ph + (16 if compact else 22)
+    o.append(f'<text x="{ax}" y="{ly}" font-size="{9.5 if compact else 12}" fill="{ink}" fill-opacity=".65">{esc(p["link"])} ↗</text>')
+    if not compact:  # effect text and type chips
+        ey = ly + 12
+        o.append(f'<rect x="{ax}" y="{ey}" width="{aw}" height="76" rx="5" fill="{ink}" fill-opacity=".05" stroke="{ink}" stroke-opacity=".12"/>')
+        for k, line in enumerate(wrap(p["pitch"], 34)[:3]):
+            o.append(f'<text x="{ax + 12}" y="{ey + 24 + k * 21}" font-size="15" fill="{ink}" fill-opacity=".85">{esc(line)}</text>')
+        cx, cy = ax, ey + 88
+        for k, tag in enumerate(p["tags"]):
+            w = len(tag) * 7.3 + 14
+            if cx + w > ax + aw:
+                break
+            o.append(f'<rect x="{cx:.0f}" y="{cy}" width="{w:.0f}" height="24" rx="4" fill="{t["chips"][(k + i) % 6]}"/>'
+                     f'<text x="{cx + 7:.0f}" y="{cy + 16.5}" font-size="12" fill="{ink}">{esc(tag)}</text>')
+            cx += w + 5
+    fy = y + H - (14 if compact else 22)
+    o.append(barcode(p["slug"], x + pad, fy - (10 if compact else 14), 44 if compact else 70, 10 if compact else 14, ink))
+    o.append(f'<text x="{x + W - pad}" y="{fy}" text-anchor="end" font-size="{8 if compact else 10}" letter-spacing="1" fill="{ink}" '
+             f'fill-opacity=".55">KDR-{i + 1:02d} · 2026</text>')
+    o.append(f'<g clip-path="url(#cut{uid})"><rect class="sheen" x="{x + W / 2 - 60}" y="{y - 40}" width="120" height="{H + 80}" '
+             f'fill="url(#glint{uid})" transform="rotate(18 {x + W / 2} {y + H / 2})" style="animation-delay:{1.6 + i * .35:.2f}s;'
+             f'mix-blend-mode:{"overlay" if t is THEMES["light"] else "soft-light"}"/></g>')
+    o.append("</g>")
+    return "".join(o)
+
+
+def cards(t, compact=False):
+    W, m, cols, (cw, chh, gap) = (440, 24, 2, (190, 300, 12)) if compact else (1200, 36, 3, (360, 520, 24))
+    rows = -(-len(PROJECTS) // cols)
+    H = 72 + rows * chh + (rows - 1) * gap + 28
+    body = [frame(t, W, H, "SET 01 · PROJECTS", f"{len(PROJECTS)} CARDS", m)]
+    for i, p in enumerate(PROJECTS):
+        body.append(card(t, i, p, m + (i % cols) * (cw + gap), 84 + (i // cols) * (chh + gap), compact))
+    desc = " ".join(f'Card {i + 1}, {p["name"]} ({p["type"].lower()}): {p["pitch"]}' +
+                    (f' {p["metric"][0]} {p["metric"][1]}.' if p.get("metric") else "") for i, p in enumerate(PROJECTS))
+    return svg(W, H, "Projects, as a set of cards", desc, CARDS_CSS, "".join(body))
+
+
+def write_projects():
+    write("projects", cards)
+    write("projects-narrow", lambda t: cards(t, compact=True))
 
 
 # ---------------------------------------------------------------- training log (daily Action)
@@ -170,7 +425,7 @@ def fetch_training(token, today):
     m = dt.date(start.year, start.month, 1)
     while m <= today:
         nxt = dt.date(m.year + m.month // 12, m.month % 12 + 1, 1)
-        q = f"author:{USER} committer-date:{m}..{nxt - dt.timedelta(days=1)}"
+        q = f"author:{USER} committer-date:{m}..{nxt - dt.timedelta(days=1)} is:public"  # public only, whatever the token can see
         for page in range(1, 11):  # shortcut: search caps at 1,000 commits per month; split by week if a month ever exceeds it
             res = api("https://api.github.com/search/commits?" + urllib.parse.urlencode(
                 {"q": q, "per_page": 100, "page": page}), token)
@@ -202,41 +457,62 @@ def streaks(counts, today):
     return cur, best
 
 
-def training(t, data):
+GLYPHS = [(0, "·", .18), (1, ":", .5), (3, "+", .75), (6, "x", 1), (10, "#", 1)]  # (min commits, glyph, opacity)
+
+
+def summarize(data):
+    """Everything the activity cards draw: one glyph level per day for 53 weeks, plus the totals."""
     today = dt.date.fromisoformat(data["today"])
     counts = {dt.date.fromisoformat(k): v for k, v in data["counts"].items()}
     first = today - dt.timedelta(days=today.isoweekday() % 7 + 52 * 7)  # Sunday, 53 columns ago
-    W, H, cw, ch, gx, gy = 1200, 330, 14.6, 22, 48, 118
-    glyphs = [(0, "·", .18), (1, ":", .5), (3, "+", .75), (6, "x", 1), (10, "#", 1)]
+    days = [first + dt.timedelta(days=i) for i in range((today - first).days + 1)]
+    cur, best = streaks(counts, today)
+    return {"today": today.isoformat(), "first": first.isoformat(),
+            "levels": "".join(str(max(i for i, (lo, _, _) in enumerate(GLYPHS) if counts.get(d, 0) >= lo)) for d in days),
+            "year": sum(n for d, n in counts.items() if d >= first), "cur": cur, "best": best,
+            "stars": data["stars"], "repos": data["repos"]}
+
+
+def training(t, s, narrow=False):
+    """The year as a grid of characters. Wide: 53 weeks with the totals beside it. Narrow (phones): the last 26 weeks, totals below."""
+    today, first = dt.date.fromisoformat(s["today"]), dt.date.fromisoformat(s["first"])
+    W, m, weeks, H = (440, 24, 26, 500) if narrow else (1200, 48, 53, 330)
+    cw, ch, gx, gy = 14.6, 22, m, 118
+    skip = 53 - weeks  # narrow drops the oldest columns
     css = (".c{animation:fade .4s ease-out both}@keyframes fade{from{opacity:0}}"
-           f".scan{{animation:scan 9s linear 2s infinite both}}@keyframes scan{{from{{transform:translateX(0)}}to{{transform:translateX({53 * cw:.0f}px)}}}}")
-    body = [frame(t, W, H, "ACTIVITY · PUBLIC COMMITS, LAST 12 MONTHS", f"updated {today}")]
-    year = sum(n for d, n in counts.items() if d >= first)
-    for col in range(53):
+           f".scan{{animation:scan 9s linear 2s infinite both}}@keyframes scan{{from{{transform:translateX(0)}}to{{transform:translateX({weeks * cw:.0f}px)}}}}")
+    title = "ACTIVITY · LAST 6 MONTHS" if narrow else "ACTIVITY · PUBLIC COMMITS, LAST 12 MONTHS"
+    body = [frame(t, W, H, title, f"updated {today}", m)]
+    for col in range(weeks):
         cells = []
         for row in range(7):
-            d = first + dt.timedelta(days=col * 7 + row)
-            if d > today:
+            i = (col + skip) * 7 + row
+            if i >= len(s["levels"]):
                 break
-            n = counts.get(d, 0)
-            g, o = next((g, o) for lo, g, o in reversed(glyphs) if n >= lo)
+            _, g, o = GLYPHS[int(s["levels"][i])]
             fill = t["accent"] if g == "#" else t["ink"]
             cells.append(f'<text x="{gx + col * cw:.1f}" y="{gy + row * ch}" font-size="15" fill="{fill}" fill-opacity="{o}">{g}</text>')
-        if (first + dt.timedelta(days=col * 7)).day <= 7:
-            mon = (first + dt.timedelta(days=col * 7)).strftime("%b").upper()
-            cells.append(f'<text x="{gx + col * cw:.1f}" y="{gy - 26}" font-size="12" fill="{t["ink"]}" fill-opacity=".5">{mon}</text>')
+        start = first + dt.timedelta(days=(col + skip) * 7)
+        if start.day <= 7:
+            cells.append(f'<text x="{gx + col * cw:.1f}" y="{gy - 26}" font-size="12" fill="{t["ink"]}" fill-opacity=".5">{start.strftime("%b").upper()}</text>')
         body.append(f'<g class="c" style="animation-delay:{col * .025:.3f}s">{"".join(cells)}</g>')
     body.append(f'<rect class="scan" x="{gx - 3}" y="{gy - 16}" width="{cw:.0f}" height="{7 * ch}" fill="{t["accent"]}" fill-opacity=".12"/>')
-    cur, best = streaks(counts, today)
-    stats = [(f"{year:,}", "commits"), (f"{cur} day{'s' * (cur != 1)}", "current streak"), (f"{best} days", "longest streak"), (f"{data['stars']}", "stars")]
+    cur, best = s["cur"], s["best"]
+    stats = [(f"{s['year']:,}", "commits, 12 mo" if narrow else "commits"), (f"{cur} day{'s' * (cur != 1)}", "current streak"),
+             (f"{best} days", "longest streak"), (f"{s['stars']}", "stars")]
     for k, (v, label) in enumerate(stats):
-        x, y = 880 + (k % 2) * 150, 128 + (k // 2) * 82
-        body += [f'<text x="{x}" y="{y}" font-size="30" font-weight="700" fill="{t["accent"] if k == 0 else t["ink"]}">{v}</text>',
+        # 26px keeps "168 days" (~125px wide in mono) clear of the next column even at 3-digit streaks
+        x, y = (m + (k % 2) * 200, 300 + (k // 2) * 82) if narrow else (868 + (k % 2) * 150, 128 + (k // 2) * 82)
+        body += [f'<text x="{x}" y="{y}" font-size="26" font-weight="700" fill="{t["accent"] if k == 0 else t["ink"]}">{v}</text>',
                  f'<text x="{x}" y="{y + 22}" font-size="12" letter-spacing="1" fill="{t["ink"]}" fill-opacity=".6">{label.upper()}</text>']
-    body.append(f'<text x="{gx}" y="{H - 40}" font-size="13" fill="{t["ink"]}" fill-opacity=".6">'
-                f'One character per day, denser = more commits:  · 0   : 1-2   + 3-5   x 6-9   # 10+   · {data["repos"]} public repos</text>')
-    return svg(W, H, "Activity", f"Public commits over the last 12 months drawn as a grid of characters: {year} commits, "
-               f"current streak {cur} day{'s' * (cur != 1)}, longest streak {best} day{'s' * (best != 1)}, {data['stars']} stars, {data['repos']} public repos.",
+    key = "· 0   : 1-2   + 3-5   x 6-9   # 10+"
+    lines = ([f"One character per day · {s['repos']} public repos", key] if narrow else
+             [f"One character per day, denser = more commits:  {key}   · {s['repos']} public repos"])
+    for i, line in enumerate(reversed(lines)):
+        body.append(f'<text x="{gx}" y="{H - 40 - 22 * i}" font-size="13" fill="{t["ink"]}" fill-opacity=".6">{line}</text>')
+    span = "6 months" if narrow else "12 months"
+    return svg(W, H, "Activity", f"Public commits over the last {span} drawn as a grid of characters: {s['year']} commits in 12 months, "
+               f"current streak {cur} day{'s' * (cur != 1)}, longest streak {best} day{'s' * (best != 1)}, {s['stars']} stars, {s['repos']} public repos.",
                css, "".join(body))
 
 
@@ -246,9 +522,22 @@ def write(name, fn, *args):
         (OUT / f"{name}-{theme}.svg").write_text(fn(t, *args), encoding="utf-8")
 
 
+def write_training(s):
+    write("training", training, s)
+    write("training-narrow", lambda t, s: training(t, s, narrow=True), s)
+    (OUT / "training.json").write_text(json.dumps(s, indent=1) + "\n", encoding="utf-8")  # lets the cards be redrawn offline
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["training"]:
-        write("training", training, fetch_training(os.environ["GITHUB_TOKEN"], dt.datetime.now(dt.timezone.utc).date()))
+        write_training(summarize(fetch_training(os.environ["GITHUB_TOKEN"], dt.datetime.now(dt.timezone.utc).date())))
+    elif sys.argv[1:] == ["shots"]:  # for scripts/shots.cjs
+        print(json.dumps({p["slug"]: p["shot"] for p in PROJECTS}))
+        sys.exit()
+    elif sys.argv[1:] == ["training", "--cached"]:
+        write_training(json.loads((OUT / "training.json").read_text(encoding="utf-8")))
     else:
         write("hero", hero)
+        write("hero-narrow", hero_narrow)
+        write_projects()
     print("done")
