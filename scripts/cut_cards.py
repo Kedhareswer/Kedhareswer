@@ -19,7 +19,7 @@ from scipy import ndimage
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "assets" / "cards"
-SLUGS = ["21st", "brain", "thesisflow", "quantumpdf", "chess", "portfolio"]
+SLUGS = ["21st", "agentdesk", "thesisflow", "quantumpdf", "chess", "portfolio"]  # the sheet's order (slot 2 was drawn for an earlier project)
 
 
 def components(mask, min_area):

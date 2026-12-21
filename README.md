@@ -8,12 +8,12 @@
 
 <p align="center">
   <a href="https://21st.dev/@kedhareswer"><img alt="21st.dev catalog: 118 free React components, #1 of 1,186 authors" src="./assets/projects/21st.svg" width="32%"></a>
-  <a href="https://kedhar-brain.vercel.app"><img alt="Kedhar Brain: my notes as an agentic platform, with MCP tools" src="./assets/projects/brain.svg" width="32%"></a>
-  <a href="https://thesisflow-ai.vercel.app/"><img alt="ThesisFlow-AI: cited AI chat, literature discovery, team planning" src="./assets/projects/thesisflow.svg" width="32%"></a>
-  <a href="https://github.com/Kedhareswer/QuantumPDF_ChatApp_VectorDB"><img alt="QuantumPDF: chat with documents, hybrid search, citations" src="./assets/projects/quantumpdf.svg" width="32%"></a>
+  <a href="https://github.com/Kedhareswer/Agent-desk"><img alt="Agent Desk: hold Ctrl+Alt, speak, let go. A voice-first AI assistant for Windows" src="./assets/projects/agentdesk.svg" width="32%"></a>
   <a href="https://llm-chess-agentic.vercel.app/"><img alt="LLM Agentic Chess: LLMs play validated chess, rated by ELO" src="./assets/projects/chess.svg" width="32%"></a>
+  <a href="https://thesisflow-ai.vercel.app/"><img alt="ThesisFlow-AI: cited AI chat, literature discovery, team planning" src="./assets/projects/thesisflow.svg" width="32%"></a>
   <a href="https://kedhar.pages.dev"><img alt="kedhar.pages.dev: work reel, case studies, a chatbot that answers as me" src="./assets/projects/portfolio.svg" width="32%"></a>
-</p>
+  <a href="https://github.com/Kedhareswer/QuantumPDF_ChatApp_VectorDB"><img alt="QuantumPDF: chat with documents, hybrid search, citations" src="./assets/projects/quantumpdf.svg" width="32%"></a>
+
 
 <picture>
   <source media="(max-width: 600px)" srcset="./assets/training-narrow-dark.svg">

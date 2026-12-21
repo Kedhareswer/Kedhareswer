@@ -249,22 +249,22 @@ PROJECTS = [
     dict(slug="21st", shot="https://21st.dev/@kedhareswer", name="21st.dev catalog", url="https://21st.dev/@kedhareswer", link="21st.dev/@kedhareswer", kind="live",
          type="COMPONENT LIBRARY", rarity="LEGENDARY", pitch="118 free React components, published on 21st.dev.",
          tags=["React", "Tailwind", "shadcn/ui", "Three.js"], metric=("#1", "of 1,186 authors")),
-    dict(slug="brain", shot="https://kedhar-brain.vercel.app", name="Kedhar Brain", url="https://kedhar-brain.vercel.app", link="kedhar-brain.vercel.app", kind="live",
-         type="AGENT PLATFORM", rarity="HOLO", pitch="My notes as an agentic platform.",
-         tags=["OKF bundle", "MCP tools", "Claude Agents"]),
+    dict(slug="agentdesk", shot="https://github.com/Kedhareswer/Agent-desk", name="Agent Desk", url="https://github.com/Kedhareswer/Agent-desk",
+         link="github.com/Kedhareswer/Agent-desk", kind="repo", type="VOICE ASSISTANT", rarity="HOLO",
+         pitch="Hold Ctrl+Alt, speak, let go: a voice-first AI assistant for Windows.", tags=["Rust", "Tauri", "whisper.cpp"]),
+    dict(slug="chess", shot="https://llm-chess-agentic.vercel.app/", name="LLM Agentic Chess", url="https://llm-chess-agentic.vercel.app/", link="llm-chess-agentic.vercel.app",
+         kind="live", type="AI ARENA", rarity="HOLO", pitch="LLMs play validated chess matches, rated by ELO.",
+         tags=["LLM agents", "ELO", "chess"]),
     dict(slug="thesisflow", shot="https://thesisflow-ai.vercel.app/", name="ThesisFlow-AI", url="https://thesisflow-ai.vercel.app/", link="thesisflow-ai.vercel.app", kind="live",
          type="RESEARCH WORKSPACE", rarity="HOLO", pitch="Cited AI chat, literature discovery and team planning.",
          tags=["cited chat", "literature", "teams"]),
+    dict(slug="portfolio", shot="https://kedhar.pages.dev", name="kedhar.pages.dev", url="https://kedhar.pages.dev", link="kedhar.pages.dev", kind="live",
+         type="PORTFOLIO", rarity="HOLO", pitch="Work reel, case studies and a chatbot that answers as me.",
+         tags=["case studies", "chatbot"]),
     dict(slug="quantumpdf", shot="https://quantum-pdf.vercel.app", name="QuantumPDF", url="https://github.com/Kedhareswer/QuantumPDF_ChatApp_VectorDB",
          link="github.com/Kedhareswer", kind="repo", type="RAG CHAT", rarity="HOLO",
          pitch="Chat with documents, with hybrid search and citations.", tags=["TypeScript", "RAG", "vector DB"],
          metric=("19+", "LLM providers")),
-    dict(slug="chess", shot="https://llm-chess-agentic.vercel.app/", name="LLM Agentic Chess", url="https://llm-chess-agentic.vercel.app/", link="llm-chess-agentic.vercel.app",
-         kind="live", type="AI ARENA", rarity="HOLO", pitch="LLMs play validated chess matches, rated by ELO.",
-         tags=["LLM agents", "ELO", "chess"]),
-    dict(slug="portfolio", shot="https://kedhar.pages.dev", name="kedhar.pages.dev", url="https://kedhar.pages.dev", link="kedhar.pages.dev", kind="live",
-         type="PORTFOLIO", rarity="HOLO", pitch="Work reel, case studies and a chatbot that answers as me.",
-         tags=["case studies", "chatbot"]),
 ]
 SHOTS = ROOT / "assets" / "shots"
 FOIL = {"HOLO": ["#ff6a2b", "#ff5fa2", "#8a6bff", "#26c6ff", "#3ddc84", "#ffd23f", "#ff6a2b"],
@@ -432,8 +432,8 @@ STICKER = dict(
     # title tokens, the two caption lines, the gold coin (left) and the blue coin (right)
     **{"21st": dict(tokens=["21st", ".dev"], caption=["118 FREE REACT COMPONENTS", "PUBLISHED ON 21ST.DEV"],
                     coins=("#1", "LIVE"), kind="COMPONENT LIBRARY"),
-       "brain": dict(tokens=["Kedhar", " Brain"], caption=["MY NOTES AS AN AGENTIC", "PLATFORM, WITH MCP TOOLS"],
-                     coins=("MCP", "LIVE"), kind="AGENT PLATFORM"),
+       "agentdesk": dict(tokens=["Agent", " Desk"], caption=["HOLD CTRL+ALT, SPEAK, LET GO:", "A VOICE AI FOR WINDOWS"],
+                         coins=("WIN", "REPO"), kind="VOICE ASSISTANT"),
        "thesisflow": dict(tokens=["Thesis", "Flow", "-AI"], caption=["CITED AI CHAT, LITERATURE", "DISCOVERY, TEAM PLANNING"],
                           coins=("CITE", "LIVE"), kind="RESEARCH WORKSPACE"),
        "quantumpdf": dict(tokens=["Quantum", "PDF"], caption=["CHAT WITH DOCUMENTS,", "HYBRID SEARCH, CITATIONS"],
@@ -735,8 +735,8 @@ def training(t, s, narrow=False):
     W, m, weeks, H = (440, 24, 26, 440) if narrow else (1200, 48, 53, 260)
     cw, ch, gx, gy = 14.6, 22, m, 64
     skip = 53 - weeks  # narrow drops the oldest columns
-    css = (".c{animation:fade .4s ease-out both}@keyframes fade{from{opacity:0}}"
-           f".scan{{animation:scan 9s linear 2s infinite both}}@keyframes scan{{from{{transform:translateX(0)}}to{{transform:translateX({weeks * cw:.0f}px)}}}}")
+    # the year fills in once, a week at a time from the oldest; no looping highlight over the grid
+    css = ".c{animation:fill .5s ease-out both}@keyframes fill{from{opacity:0;transform:translateY(6px)}}"
     body = [f'<rect width="{W}" height="{H}" rx="6" fill="{t["paper"]}"/>']
     for col in range(weeks):
         cells = []
@@ -748,8 +748,7 @@ def training(t, s, narrow=False):
         start = first + dt.timedelta(days=(col + skip) * 7)
         if start.day <= 7:
             cells.append(f'<text x="{gx + col * cw:.1f}" y="{gy - 26}" font-size="12" fill="{t["ink"]}" fill-opacity=".5">{start.strftime("%b").upper()}</text>')
-        body.append(f'<g class="c" style="animation-delay:{col * .025:.3f}s">{"".join(cells)}</g>')
-    body.append(f'<rect class="scan" x="{gx - 3}" y="{gy - 16}" width="{cw:.0f}" height="{7 * ch}" fill="{t["accent"]}" fill-opacity=".12"/>')
+        body.append(f'<g class="c" style="animation-delay:{.2 + col * .04:.2f}s">{"".join(cells)}</g>')
     cur, best = s["cur"], s["best"]
     stats = [(f"{s['year']:,}", "contributions"), (f"{s.get('active', 0)}", "active days"),
              (f"{cur} day{'s' * (cur != 1)}", "current streak"), (f"{best} day{'s' * (best != 1)}", "longest streak")]
