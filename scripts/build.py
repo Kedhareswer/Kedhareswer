@@ -230,8 +230,9 @@ def training(t, data):
     cur, best = streaks(counts, today)
     stats = [(f"{year:,}", "commits"), (f"{cur} day{'s' * (cur != 1)}", "current streak"), (f"{best} days", "longest streak"), (f"{data['stars']}", "stars")]
     for k, (v, label) in enumerate(stats):
-        x, y = 880 + (k % 2) * 150, 128 + (k // 2) * 82
-        body += [f'<text x="{x}" y="{y}" font-size="30" font-weight="700" fill="{t["accent"] if k == 0 else t["ink"]}">{v}</text>',
+        # 26px keeps "168 days" (~125px wide in mono) clear of the next column even at 3-digit streaks
+        x, y = 868 + (k % 2) * 150, 128 + (k // 2) * 82
+        body += [f'<text x="{x}" y="{y}" font-size="26" font-weight="700" fill="{t["accent"] if k == 0 else t["ink"]}">{v}</text>',
                  f'<text x="{x}" y="{y + 22}" font-size="12" letter-spacing="1" fill="{t["ink"]}" fill-opacity=".6">{label.upper()}</text>']
     body.append(f'<text x="{gx}" y="{H - 40}" font-size="13" fill="{t["ink"]}" fill-opacity=".6">'
                 f'One character per day, denser = more commits:  · 0   : 1-2   + 3-5   x 6-9   # 10+   · {data["repos"]} public repos</text>')
