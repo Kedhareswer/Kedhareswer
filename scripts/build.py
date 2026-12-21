@@ -173,6 +173,53 @@ def portrait_svg(t, lines, px, py, cw, chh, fs, start, sweep, key=None):
     return "".join(body), css
 
 
+def portrait_loop_svg(t, lines, px, py, cw, chh, fs, delay, sweep, period, key):
+    """portrait_svg's scan, repeating: every `period` seconds, `delay` into the cycle, a line sweeps down over `sweep`
+    seconds and the noise above it becomes the picture. GitHub starts every image's animation at page load, so a
+    one-time reveal below the fold is over before anyone scrolls to it; repeating it means it's seen.
+    Done with two moving clip rects (picture above the line, noise below), so one keyframe set drives every row."""
+    ink, accent, junk = t["ink"], t["accent"], "!<>[]{}/\\|=+*^?#_01ksxz"
+    top, bottom = py - 6, py + 20 + (len(lines) - 1) * chh + 10
+    H = bottom - top
+    width = max(map(len, lines)) * cw
+    seed, noise, real = 11, [], []
+    for r, row in enumerate(lines):
+        if not row.strip():
+            continue
+        y = py + 20 + r * chh
+        tl = f'textLength="{len(row) * cw:.1f}" lengthAdjust="spacingAndGlyphs"'
+        for f in range(3):
+            nz = ""
+            for ch in row:
+                seed = (seed * 1103515245 + 12345) % 2 ** 31
+                nz += " " if ch == " " else junk[(seed >> 8) % len(junk)]
+            noise.append(f'<text class="nzl" x="{px}" y="{y:.1f}" font-size="{fs}" fill="{ink}" fill-opacity=".42" '
+                         f'xml:space="preserve" {tl} style="animation-delay:{-.12 * f:.2f}s">{esc(nz)}</text>')
+        real.append(f'<text x="{px}" y="{y:.1f}" font-size="{fs}" fill="{ink}" xml:space="preserve" {tl}>{esc(row)}</text>')
+    d, e = 100 * delay / period, 100 * (delay + sweep) / period
+    x0, w = px - 8, width + 16
+    # the picture rests in place; .6s before its turn it scrambles into noise, then the line sweeps it back
+    pre = 100 * .6 / period
+    css = (f"@keyframes rv{key}{{0%,{max(0, d - pre - .05):.2f}%{{transform:translateY({H:.0f}px)}}"
+           f"{max(.05, d - pre):.2f}%,{d:.2f}%{{transform:translateY(0)}}{e:.2f}%,100%{{transform:translateY({H:.0f}px)}}}}"
+           f".rv{key}{{animation:rv{key} {period}s linear infinite}}"
+           f"@keyframes sl{key}{{0%,{d:.2f}%{{transform:translateY({top:.0f}px);opacity:0}}{d + .2:.2f}%{{opacity:1}}"
+           f"{e:.2f}%{{transform:translateY({bottom:.0f}px);opacity:1}}{e + 1.5:.2f}%,100%{{transform:translateY({bottom:.0f}px);opacity:0}}}}"
+           f".sl{key}{{animation:sl{key} {period}s linear infinite}}")
+    body = (f'<defs><clipPath id="pic{key}"><rect class="rv{key}" x="{x0}" y="{top - H:.1f}" width="{w:.0f}" height="{H:.0f}"/></clipPath>'
+            f'<clipPath id="nzc{key}"><rect class="rv{key}" x="{x0}" y="{top:.1f}" width="{w:.0f}" height="{H:.0f}"/></clipPath>'
+            f'<linearGradient id="tr{key}" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="{accent}" stop-opacity=".35"/>'
+            f'<stop offset="1" stop-color="{accent}" stop-opacity="0"/></linearGradient>'
+            f'<clipPath id="box{key}"><rect x="{x0}" y="{py}" width="{w:.0f}" height="{bottom - py:.0f}"/></clipPath></defs>'
+            f'<g clip-path="url(#nzc{key})">{"".join(noise)}</g><g clip-path="url(#pic{key})">{"".join(real)}</g>'
+            f'<g clip-path="url(#box{key})"><g class="sl{key}"><rect x="{x0}" y="-44" width="{w:.0f}" height="44" fill="url(#tr{key})"/>'
+            f'<rect x="{x0}" y="-1.5" width="{w:.0f}" height="3" fill="{accent}"/></g></g>')
+    return body, css
+
+
+LOOP_CSS = ".nzl{animation:nz .36s steps(1) infinite}@keyframes nz{0%{opacity:1}33.3%{opacity:0}}"
+
+
 HERO_CSS = (f".chip{{animation:chip .45s {EASE} both}}@keyframes chip{{from{{opacity:0;transform:translateY(14px)}}}}"
             ".ltr{stroke-dasharray:1;animation:draw 1s ease-out both}@keyframes draw{from{stroke-dashoffset:1}}"
             # the cut-paper KEDHAR: each letter drops in, a little late after the one before
@@ -508,7 +555,8 @@ def sticker(t, i, p, key):
                 seed = (seed * 1103515245 + 12345) % 2 ** 31
                 row += ".:-=+*"[(seed >> 8) % 6] if abs(c - cols / 2) < half else " "
             lines.append(row)
-    art, css = portrait_svg(t, lines, CW / 2 - cols * cw_ / 2, top - 20, cw_, chh, fs, start=.9 + i * .15, sweep=1.6, key=key)
+    art, css = portrait_loop_svg(t, lines, CW / 2 - cols * cw_ / 2, top - 20, cw_, chh, fs, delay=.8 + i * 2.4, sweep=2.8,
+                                 period=16, key=key)  # the six cards take turns, one every 2.4s
     o.append(art)
     # title as tokens, centred
     widths = [max(len(tok), 2) * 9.1 + 14 for tok in info["tokens"]]
@@ -546,7 +594,7 @@ def sticker_set(t, compact=False):
     rows = -(-len(PROJECTS) // cols)
     rh = max(sticker_layout(p["slug"])["H"] for p in PROJECTS) * sc + (22 if compact else 40)
     H = round(24 + rows * rh)
-    css = f":root{{--accent:{t['accent']}}}" + PORTRAIT_CSS + HERO_CSS + STICKER_CSS
+    css = f":root{{--accent:{t['accent']}}}" + PORTRAIT_CSS + LOOP_CSS + HERO_CSS + STICKER_CSS
     body = [f'<rect width="{W}" height="{H}" rx="6" fill="{t["paper"]}"/>']
     for i, p in enumerate(PROJECTS):
         g, c = sticker(t, i, p, key=f"s{p['slug']}{'c' if compact else ''}")
@@ -563,7 +611,7 @@ def sticker_preview(t, slug):
     L = sticker_layout(slug)
     W, H = 420, round(L["H"] + 130)
     body, css = sticker(t, i, PROJECTS[i], key=f"s{slug}")
-    css = f":root{{--accent:{t['accent']}}}" + PORTRAIT_CSS + HERO_CSS + STICKER_CSS + css
+    css = f":root{{--accent:{t['accent']}}}" + PORTRAIT_CSS + LOOP_CSS + HERO_CSS + STICKER_CSS + css
     inner = f'<g transform="translate({(W - CW) / 2:.0f} 92)"><g class="card">{body}</g></g>'
     return svg(W, H, f"{PROJECTS[i]['name']} card", PROJECTS[i]["pitch"], css,
                frame(t, W, H, "SET 01 · PROJECTS", f"{i + 1:02d}/{len(PROJECTS):02d}", 24) + inner)
@@ -574,7 +622,7 @@ def sticker_single(t, slug):
     i = next(n for n, p in enumerate(PROJECTS) if p["slug"] == slug)
     W, H = CW + 36, round(max(sticker_layout(p["slug"])["H"] for p in PROJECTS) + 30)
     body, css = sticker(t, i, PROJECTS[i], key=f"s{slug}")
-    css = f":root{{--accent:{t['accent']}}}" + PORTRAIT_CSS + HERO_CSS + STICKER_CSS + css
+    css = f":root{{--accent:{t['accent']}}}" + PORTRAIT_CSS + LOOP_CSS + HERO_CSS + STICKER_CSS + css
     y = (H - 8 - sticker_layout(slug)["H"]) / 2
     return svg(W, H, f"{PROJECTS[i]['name']}: open it", PROJECTS[i]["pitch"], css,
                f'<rect width="{W}" height="{H}" fill="{t["paper"]}"/>'
@@ -808,17 +856,18 @@ def trophy_values(s):
     return {**s, "years": years}
 
 
-def trophies(t, s, narrow=False):
+def trophies(t, s, narrow=False, shelf=False):
     """Six trophies, each on a cut-paper tile like the project cards (ink outline, accent offset print): a laurel-wreathed
     cup in the portrait's characters with its rank on the bowl, then the number, the title it earns and what it counts."""
     ink, accent, paper = t["ink"], t["accent"], t["paper"]
     card_fill = "#fbf8f1" if t is THEMES["light"] else "#1c1915"
     v = trophy_values(s)
-    cols = 2 if narrow else 3
-    W, tw, m = (600, 272, 18) if narrow else (1200, 352, 36)
+    cols = 2 if narrow else (6 if shelf else 3)
+    W, tw, m = (600, 272, 18) if narrow else ((1200, 176, 24) if shelf else (1200, 352, 36))
     gap = (W - 2 * m - 8 - cols * tw) / (cols - 1)
-    cw_, chh, fs, art_h = (2.4, 3.8, 4, 200) if narrow else (2.6, 4.1, 4.3, 236)
-    th, rowgap = art_h + 106, 30
+    cw_, chh, fs, art_h = (2.4, 3.8, 4, 200) if narrow else ((1.9, 3.0, 3.2, 170) if shelf else (2.6, 4.1, 4.3, 236))
+    z = .82 if shelf else 1  # the shelf's type is a size down
+    th, rowgap = art_h + (90 if shelf else 106), 30
     nrows = -(-len(TROPHIES) // cols)
     H = round(24 + nrows * th + (nrows - 1) * rowgap + 34)
     from PIL import Image
@@ -828,8 +877,8 @@ def trophies(t, s, narrow=False):
         im = Image.open(CARDS / f"obj-rank-{r}.png")
         rows = int(art_h / chh)
         cols = int(rows * chh * im.width / im.height / cw_)
-        if cols * cw_ > tw - 40:
-            cols = int((tw - 40) / cw_)
+        if cols * cw_ > tw - (8 if shelf else 40):
+            cols = int((tw - (8 if shelf else 40)) / cw_)
             rows = round(cols * cw_ * im.height / im.width / chh)
         return rows, cols, ascii_object(t, f"rank-{r}", cols, rows, lift=.5)
     arts = {r: art_for(r) for r in "sabc"}
@@ -845,25 +894,30 @@ def trophies(t, s, narrow=False):
         cx = x + tw / 2
         base = y + 14 + art_h  # every trophy stands on this line
         py = base - 20 - (rows - 1) * chh
-        art, c = portrait_svg(t, lines, cx - ccols * cw_ / 2, py, cw_, chh, fs, start=.5 + i * .18, sweep=1.4, key=f"t{i}")
+        art, c = portrait_loop_svg(t, lines, cx - ccols * cw_ / 2, py, cw_, chh, fs, delay=.6 + i * 2.2, sweep=2.6,
+                                   period=15, key=f"t{i}")
         css.append(c)
         top = py + 20 - fs * .75
         mx, bowl = cx - ccols * cw_ / 2 + spot["fx"] * ccols * cw_, top + spot["fy"] * rows * chh  # its round medallion
         cr = max(16, min(22, spot["fr"] * ccols * cw_))
         body.append(
             f'<g class="tro" style="animation-delay:{.15 + i * .1:.2f}s">'
-            f'<rect x="{x + 7:.1f}" y="{y + 8}" width="{tw}" height="{th}" rx="14" fill="{accent}"/>'
-            f'<rect x="{x:.1f}" y="{y}" width="{tw}" height="{th}" rx="14" fill="{card_fill}" stroke="{ink}" stroke-width="2.2"/>'
+            + ("" if shelf else
+               f'<rect x="{x + 7:.1f}" y="{y + 8}" width="{tw}" height="{th}" rx="14" fill="{accent}"/>'
+               f'<rect x="{x:.1f}" y="{y}" width="{tw}" height="{th}" rx="14" fill="{card_fill}" stroke="{ink}" stroke-width="2.2"/>') +
             f'{art}'
             f'<g class="coin" style="animation-delay:{1.5 + i * .15:.2f}s">'
             f'<circle cx="{mx:.1f}" cy="{bowl:.1f}" r="{cr:.1f}" fill="{accent if rank == "S" else card_fill}" stroke="{accent if rank != "S" else ink}" stroke-width="2"/>'
             f'<text x="{mx:.1f}" y="{bowl + cr * .36:.1f}" text-anchor="middle" font-size="{cr:.1f}" font-weight="700" fill="{card_fill if rank == "S" else accent}">{rank}</text></g>'
-            f'<text x="{cx:.1f}" y="{base + 40:.1f}" text-anchor="middle" font-size="30" font-weight="700" fill="{accent}">{n:,}</text>'
-            f'<text x="{cx:.1f}" y="{base + 64:.1f}" text-anchor="middle" font-size="15" font-weight="700" fill="{ink}">{esc(title)}</text>'
-            f'<text x="{cx:.1f}" y="{base + 84:.1f}" text-anchor="middle" font-size="11" letter-spacing="1.6" fill="{ink}" fill-opacity=".62">{label}</text></g>')
+            f'<text x="{cx:.1f}" y="{base + 40 * z:.1f}" text-anchor="middle" font-size="{30 * z:.1f}" font-weight="700" fill="{accent}">{n:,}</text>'
+            f'<text x="{cx:.1f}" y="{base + 64 * z:.1f}" text-anchor="middle" font-size="{15 * z:.1f}" font-weight="700" fill="{ink}">{esc(title)}</text>'
+            f'<text x="{cx:.1f}" y="{base + 84 * z:.1f}" text-anchor="middle" font-size="{max(9.5, 11 * z):.1f}" letter-spacing="1.4" fill="{ink}" fill-opacity=".62">{label}</text></g>')
+    if shelf:  # one shelf they all stand on
+        sy = 24 + 14 + art_h + 3
+        body.append(f'<line x1="{m}" y1="{sy}" x2="{W - m}" y2="{sy}" stroke="{ink}" stroke-opacity=".3" stroke-width="1.4"/>')
     desc = "Trophies: " + ", ".join(f"{v[k]:,} {l.lower()}" for k, l, _, _ in TROPHIES) + "."
     css = (f".tro{{animation:deal .6s {EASE} both}}@keyframes deal{{from{{opacity:0;transform:translateY(14px)}}}}"
-           f".coin{{animation:coin .4s {EASE} both}}@keyframes coin{{from{{opacity:0}}}}" + PORTRAIT_CSS + "".join(css))
+           f".coin{{animation:coin .4s {EASE} both}}@keyframes coin{{from{{opacity:0}}}}" + LOOP_CSS + "".join(css))
     return svg(W, H, "Trophies", desc, css, "".join(body))
 
 
@@ -889,7 +943,7 @@ def write_training(s):
     write("training", training, s)
     write("training-narrow", lambda t, s: training(t, s, narrow=True), s)
     if "joined" in s:
-        write("trophies", trophies, s)
+        write("trophies", lambda t, s: trophies(t, s, shelf=True), s)  # one shelf, smaller than the project cards
         write("trophies-narrow", lambda t, s: trophies(t, s, narrow=True), s)
     (OUT / "training.json").write_text(json.dumps(s, indent=1) + "\n", encoding="utf-8")  # lets the cards be redrawn offline
 
