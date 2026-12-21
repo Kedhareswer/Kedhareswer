@@ -73,7 +73,10 @@ def token_id(tok):
     return int(hashlib.md5(tok.encode()).hexdigest(), 16) % 50000
 
 
-CROP = (130, 280, 590, 730)  # tight head crop of Assests/me.png
+CROP = (110, 280, 610, 912)  # head down to the collar, so the neck is in frame (Assests/me.png)
+def crop_rows(cols, cw=5, chh=8.2):
+    """Rows that keep the crop's own proportions at this many columns."""
+    return round(cols * cw * (CROP[3] - CROP[1]) / (CROP[2] - CROP[0]) / chh)
 
 
 @functools.lru_cache(None)
@@ -123,12 +126,14 @@ PORTRAIT_CSS = (
     ".scan{opacity:0}")
 
 
-def portrait_svg(t, lines, px, py, cw, chh, fs, start, sweep):
+def portrait_svg(t, lines, px, py, cw, chh, fs, start, sweep, key=None):
     """Rows of noise that a scan line sweeps once, top to bottom, resolving each row into the face as it passes.
 
     The resting state is the finished face with no noise and no line, so reduced motion just shows the face.
+    `key` keeps ids and keyframes apart when several of these share an SVG.
     """
     ink, accent, junk = t["ink"], t["accent"], "!<>[]{}/\\|=+*^?#_01ksxz"
+    k = key or int(px)
     top, bottom = py - 6, py + 20 + (len(lines) - 1) * chh + 10  # line travel, past the first and last rows
     width = max(map(len, lines)) * cw
     seed, body = 7, []
@@ -147,45 +152,49 @@ def portrait_svg(t, lines, px, py, cw, chh, fs, start, sweep):
                         f'xml:space="preserve" {tl} style="animation-delay:{-.12 * f:.2f}s,{at:.2f}s">{esc(noise)}</text>')
         body.append(f'<text class="row" x="{px}" y="{y:.1f}" font-size="{fs}" fill="{ink}" xml:space="preserve" {tl} '
                     f'style="animation-delay:{at:.2f}s">{esc(row)}</text>')
-    trail = f"trail{int(px)}"
+    trail = f"trail{k}"
     body.append(f'<defs><linearGradient id="{trail}" x1="0" y1="1" x2="0" y2="0">'
                 f'<stop offset="0" stop-color="{accent}" stop-opacity=".35"/><stop offset="1" stop-color="{accent}" stop-opacity="0"/></linearGradient>'
-                f'<clipPath id="clip{int(px)}"><rect x="{px - 8}" y="{py}" width="{width + 16:.0f}" height="{bottom - py:.0f}"/></clipPath></defs>'
-                f'<g clip-path="url(#clip{int(px)})"><g class="scan" style="animation:scan{int(px)} {sweep}s linear {start}s both">'
+                f'<clipPath id="clip{k}"><rect x="{px - 8}" y="{py}" width="{width + 16:.0f}" height="{bottom - py:.0f}"/></clipPath></defs>'
+                f'<g clip-path="url(#clip{k})"><g class="scan" style="animation:scan{k} {sweep}s linear {start}s both">'
                 f'<rect x="{px - 8}" y="-44" width="{width + 16:.0f}" height="44" fill="url(#{trail})"/>'
                 f'<rect x="{px - 8}" y="-1.5" width="{width + 16:.0f}" height="3" fill="{accent}"/></g></g>')
-    css = (f"@keyframes scan{int(px)}{{0%{{transform:translateY({top:.0f}px);opacity:1}}"
+    css = (f"@keyframes scan{k}{{0%{{transform:translateY({top:.0f}px);opacity:1}}"
            f"90%{{opacity:1}}100%{{transform:translateY({bottom:.0f}px);opacity:0}}}}")
     return "".join(body), css
 
 
 HERO_CSS = (f".chip{{animation:chip .45s {EASE} both}}@keyframes chip{{from{{opacity:0;transform:translateY(14px)}}}}"
             ".ltr{stroke-dasharray:1;animation:draw 1s ease-out both}@keyframes draw{from{stroke-dashoffset:1}}"
+            # the cut-paper KEDHAR: each letter drops in, a little late after the one before
+            ".wm{animation:drop .6s cubic-bezier(.2,.9,.3,1.2) both}@keyframes drop{from{opacity:0;transform:translateY(-18px)}}"
             ".blink{animation:blink 1s steps(1) infinite}@keyframes blink{50%{opacity:0}}")
 
 
 def name_and_bio(t, x0, y0, s, gap, right):
-    """KEDHAR drawn stroke by stroke, the tokenize() prompt, then the bio as chips wrapping at `right`."""
+    """The cut-paper KEDHAR wordmark (traced from assets/cards/wordmark.json), the tokenize() prompt, then the bio
+    as chips wrapping at `right`."""
     ink, body = t["ink"], []
-    for i, ch in enumerate("KEDHAR"):
-        x = x0 + i * (60 * s + gap)
-        body += [f'<path class="ltr" d="{d}" pathLength="1" fill="none" stroke="{ink}" stroke-width="{9 / s:.2f}" '
-                 f'transform="translate({x:.1f} {y0}) scale({s})" style="animation-delay:{i * .1:.1f}s"/>' for d in LETTERS[ch]]
-    y = y0 + 100 * s + 62
+    wm = json.loads((CARDS / "wordmark.json").read_text(encoding="utf-8"))
+    k = (right - x0) / 1000
+    body.append(f'<g transform="translate({x0} {y0}) scale({k:.4f})">')
+    body += [f'<g class="wm" style="animation-delay:{i * .09:.2f}s"><path d="{d}" fill="{ink}" fill-rule="evenodd"/></g>'
+             for i, d in enumerate(wm["letters"])]
+    body.append('</g>')
+    y = y0 + wm["h"] * k + 46
     body.append(f'<text x="{x0}" y="{y:.0f}" font-size="15" fill="{ink}">&gt; tokenize(<tspan fill="{t["accent"]}">"kedhar"</tspan>)'
                 f'<tspan class="blink">▌</tspan></text>')
     x, y, delay = x0, y + 38, .9
     for k, tok in enumerate(BIO):
         w = max(len(tok), 2) * 9.4 + 14
         if x + w > right:
-            x, y = x0, y + 62
+            x, y = x0, y + 40
         body.append(f'<g class="chip" style="animation-delay:{delay:.2f}s">'
                     f'<rect x="{x}" y="{y:.0f}" width="{w:.0f}" height="30" rx="5" fill="{t["chips"][k % 6]}"/>'
-                    f'<text x="{x + 7}" y="{y + 20:.0f}" font-size="15" fill="{ink}" xml:space="preserve">{esc(tok)}</text>'
-                    f'<text x="{x + 7}" y="{y + 46:.0f}" font-size="11" fill="{ink}" fill-opacity=".5">{token_id(tok)}</text></g>')
+                    f'<text x="{x + 7}" y="{y + 20:.0f}" font-size="15" fill="{ink}" xml:space="preserve">{esc(tok)}</text></g>')
         x += w + 6
         delay += .12
-    return "".join(body), y + 62
+    return "".join(body), y + 30
 
 
 HERO_TITLE = "Kedhar, tokenized"
@@ -195,27 +204,31 @@ HERO_DESC = ("An ASCII portrait of Kedhar starts as scrambled characters; a scan
 
 
 def hero(t):
-    W, H = 1200, 600
+    rows = crop_rows(96)
+    W, H = 1200, max(560, round(40 + rows * 8.2 + 40))
     css = f":root{{--accent:{t['accent']}}}" + PORTRAIT_CSS + HERO_CSS
-    face, scan_css = portrait_svg(t, portrait(t, 96, 60), 690, 76, 5, 8.2, 8.4, start=.7, sweep=3.4)
-    bio, _ = name_and_bio(t, 48, 120, .92, 20, 640)
-    foot = (f'<text x="48" y="{H - 44}" font-size="14" fill="{t["ink"]}" fill-opacity=".6">'
-            f'{len(BIO)} TOKENS · AI ENGINEER &amp; FULL-STACK DEVELOPER · MADANAPALLI, IN</text>')
+    face, scan_css = portrait_svg(t, portrait(t, 96, rows), 690, 40, 5, 8.2, 8.4, start=.7, sweep=3.4)
+    _, end = name_and_bio(t, 48, 0, .92, 20, 630)
+    top = (H - (end + 44)) / 2  # centre name, bio and the line under them against the portrait
+    bio, end = name_and_bio(t, 48, top, .92, 20, 630)
+    foot = (f'<text x="48" y="{end + 44:.0f}" font-size="14" letter-spacing="1" fill="{t["ink"]}" fill-opacity=".6">'
+            f'AI ENGINEER &amp; FULL-STACK DEVELOPER · INDIA</text>')
     return svg(W, H, HERO_TITLE, HERO_DESC, css + scan_css,
-               frame(t, W, H, "FIG. 01 — SELF, TOKENIZED", "kedhar.pages.dev") + face + bio + foot)
+               f'<rect width="{W}" height="{H}" rx="6" fill="{t["paper"]}"/>' + face + bio + foot)
 
 
 def hero_narrow(t):
     """Phone layout: portrait on top, then name and bio, at a width where the text stays readable on a phone."""
-    W, m, cols, rows, cw = 440, 24, 72, 45, 5
+    W, m, cols, cw = 440, 24, 72, 5
+    rows = crop_rows(cols)
     css = f":root{{--accent:{t['accent']}}}" + PORTRAIT_CSS + HERO_CSS
-    face, scan_css = portrait_svg(t, portrait(t, cols, rows), (W - cols * cw) / 2, 70, cw, 8.2, 8.4, start=.7, sweep=3)
-    bio, y = name_and_bio(t, m, 70 + 20 + rows * 8.2 + 28, .8, 14, W - m)
-    H = round(y + 84)
-    foot = "".join(f'<text x="{m}" y="{H - 58 + 22 * i}" font-size="13" fill="{t["ink"]}" fill-opacity=".6">{s}</text>'
-                   for i, s in enumerate([f"{len(BIO)} TOKENS · MADANAPALLI, IN", "AI ENGINEER &amp; FULL-STACK DEVELOPER"]))
+    face, scan_css = portrait_svg(t, portrait(t, cols, rows), (W - cols * cw) / 2, 28, cw, 8.2, 8.4, start=.7, sweep=3)
+    bio, y = name_and_bio(t, m, 28 + 20 + rows * 8.2 + 28, .8, 14, W - m)
+    H = round(y + 92)
+    foot = "".join(f'<text x="{m}" y="{H - 58 + 22 * i}" font-size="13" letter-spacing="1" fill="{t["ink"]}" fill-opacity=".6">{s}</text>'
+                   for i, s in enumerate(["AI ENGINEER &amp; FULL-STACK DEVELOPER", "INDIA"]))
     return svg(W, H, HERO_TITLE, HERO_DESC, css + scan_css,
-               frame(t, W, H, "FIG. 01 — SELF, TOKENIZED", "kedhar.pages.dev", m) + face + bio + foot)
+               f'<rect width="{W}" height="{H}" rx="6" fill="{t["paper"]}"/>' + face + bio + foot)
 
 
 # ---------------------------------------------------------------- project cards (built with the hero)
@@ -399,6 +412,187 @@ def write_projects():
     write("projects-narrow", lambda t: cards(t, compact=True))
 
 
+# ---------------------------------------------------------------- sticker cards (die-cut, in the hero's style)
+
+# Each card is a die-cut sticker: a silhouette ChatGPT drew (assets/cards/shapes.json, from scripts/cut_cards.py) cut from
+# the hero's paper, outlined in ink, with an offset print in the accent behind it. Its art is an object ChatGPT
+# photographed (assets/cards/obj-<slug>.png), turned into characters with the portrait's ramp and revealed by the same
+# scan line. The name is tokenized into chips like the bio; the pip and the two coins carry the number and two facts.
+CARDS = ROOT / "assets" / "cards"
+STICKER = dict(
+    # title tokens, the two caption lines, the gold coin (left) and the blue coin (right)
+    **{"21st": dict(tokens=["21st", ".dev"], caption=["118 FREE REACT COMPONENTS", "PUBLISHED ON 21ST.DEV"],
+                    coins=("#1", "LIVE"), kind="COMPONENT LIBRARY"),
+       "brain": dict(tokens=["Kedhar", " Brain"], caption=["MY NOTES AS AN AGENTIC", "PLATFORM, WITH MCP TOOLS"],
+                     coins=("MCP", "LIVE"), kind="AGENT PLATFORM"),
+       "thesisflow": dict(tokens=["Thesis", "Flow", "-AI"], caption=["CITED AI CHAT, LITERATURE", "DISCOVERY, TEAM PLANNING"],
+                          coins=("CITE", "LIVE"), kind="RESEARCH WORKSPACE"),
+       "quantumpdf": dict(tokens=["Quantum", "PDF"], caption=["CHAT WITH DOCUMENTS,", "HYBRID SEARCH, CITATIONS"],
+                          coins=("19+", "REPO"), kind="RAG CHAT"),
+       "chess": dict(tokens=["LLM", " Agentic", " Chess"], caption=["LLMS PLAY VALIDATED", "CHESS, RATED BY ELO"],
+                     coins=("ELO", "LIVE"), kind="AI ARENA"),
+       "portfolio": dict(tokens=["kedhar", ".pages", ".dev"], caption=["WORK REEL, CASE STUDIES,", "A CHATBOT THAT ANSWERS AS ME"],
+                         coins=("BOT", "LIVE"), kind="PORTFOLIO")})
+CW = 300  # a card's own width, in its own units; layouts scale it
+
+
+@functools.lru_cache(None)
+def shape(slug):
+    return json.loads((CARDS / "shapes.json").read_text())[slug]
+
+
+def ascii_object(t, slug, cols, rows):
+    """The object as rows of characters, blank where its background was (like portrait())."""
+    from PIL import Image, ImageOps
+    im = Image.open(CARDS / f"obj-{slug}.png").convert("LA").resize((cols, rows), Image.LANCZOS)
+    gray, alpha = im.split()
+    fg = alpha.point(lambda v: 255 if v > 110 else 0)
+    gray = ImageOps.equalize(gray, mask=fg)
+    ramp = t["ramp"].strip()
+    return ["".join(ramp[min(len(ramp) - 1, int(gray.getpixel((c, r)) / 255 * len(ramp)))] if fg.getpixel((c, r)) else " "
+                    for c in range(cols)) for r in range(rows)]
+
+
+def sticker_layout(slug):
+    """Positions in card units (CW wide). Kept in one place so the layout audit can read them."""
+    s = shape(slug)
+    k = CW / 1000
+    H = s["h"] * k
+    (px, py, pr), coins = [v * k for v in s["pip"]], [[v * k for v in c] for c in s["coins"]]
+    # the lower block hangs from the coins' tops, so the captions always clear them
+    floor = min(cy - r * .74 for cx, cy, r in coins) - 4
+    cap = (floor - 12, floor)
+    dots = cap[0] - 12
+    chips = dots - 44
+    return dict(H=H, k=k, pip=(px, py, pr), coins=coins, art=(py + pr + 10, chips - py - pr - 16), chips_y=chips,
+                dots_y=dots, cap_y=cap)
+
+
+def sticker(t, i, p, key):
+    """One die-cut card at the origin, CW wide. Returns (svg, css)."""
+    ink, accent = t["ink"], t["accent"]
+    card_fill = "#fbf8f1" if t is THEMES["light"] else "#1c1915"
+    d, L, info = shape(p["slug"])["d"], sticker_layout(p["slug"]), STICKER[p["slug"]]
+    k, H = L["k"], L["H"]
+    o = [f'<g transform="translate(7 8)"><path d="{d}" transform="scale({k})" fill="{accent}"/></g>',  # offset print
+         f'<path d="{d}" transform="scale({k})" fill="{card_fill}" stroke="{ink}" stroke-width="{2.2 / k:.2f}" stroke-linejoin="round"/>']
+    px, py, pr = L["pip"]
+    o.append(f'<circle cx="{px:.1f}" cy="{py:.1f}" r="{pr * .7:.1f}" fill="{accent}"/>'
+             f'<text x="{px:.1f}" y="{py + 4.5:.1f}" text-anchor="middle" font-size="13" font-weight="700" fill="{card_fill}">{i + 1:02d}</text>')
+    # art: the object in characters, revealed by a scan line
+    top, height = L["art"]
+    cw_, chh, fs = 2.5, 4.1, 4.3
+    rows = int(height / chh)
+    if (CARDS / f"obj-{p['slug']}.png").exists():
+        obj = __import__("PIL.Image", fromlist=["Image"]).open(CARDS / f"obj-{p['slug']}.png")
+        cols = int(rows * chh * obj.width / obj.height / cw_)
+        lines = ascii_object(t, p["slug"], cols, rows)
+    else:  # art not generated yet: a faint oval of noise marks where it goes
+        cols, seed, lines = 40, 3, []
+        for r in range(rows):
+            half = int(cols / 2 * (1 - ((r - rows / 2) / (rows / 2)) ** 2) ** .5)
+            row = ""
+            for c in range(cols):
+                seed = (seed * 1103515245 + 12345) % 2 ** 31
+                row += ".:-=+*"[(seed >> 8) % 6] if abs(c - cols / 2) < half else " "
+            lines.append(row)
+    art, css = portrait_svg(t, lines, CW / 2 - cols * cw_ / 2, top - 20, cw_, chh, fs, start=.9 + i * .15, sweep=1.6, key=key)
+    o.append(art)
+    # title as tokens, centred
+    widths = [max(len(tok), 2) * 9.1 + 14 for tok in info["tokens"]]
+    x = CW / 2 - (sum(widths) + 5 * (len(widths) - 1)) / 2
+    y = L["chips_y"]
+    for n, (tok, w) in enumerate(zip(info["tokens"], widths)):
+        o.append(f'<g class="chip" style="animation-delay:{1.4 + i * .15 + n * .12:.2f}s">'
+                 f'<rect x="{x:.1f}" y="{y}" width="{w:.1f}" height="30" rx="5" fill="{t["chips"][(n + i) % 6]}"/>'
+                 f'<text x="{x + 7:.1f}" y="{y + 21}" font-size="15" fill="{ink}" xml:space="preserve">{esc(tok)}</text></g>')
+        x += w + 5
+    o.append(f'<text x="{CW / 2}" y="{L["dots_y"]}" text-anchor="middle" font-size="12" letter-spacing="4" fill="{accent}">•••</text>')
+    for n, line in enumerate(info["caption"]):
+        o.append(f'<text x="{CW / 2}" y="{L["cap_y"][n]}" text-anchor="middle" font-size="8.6" letter-spacing="1.1" fill="{ink}" '
+                 f'fill-opacity=".8">{esc(line)}</text>')
+    # coins in the two bottom bumps: a fact on the accent, live/repo on a chip tint
+    for n, ((cx, cy, r), label) in enumerate(zip(L["coins"], info["coins"])):
+        fill, fg = (accent, card_fill) if n == 0 else (t["chips"][1], ink)
+        size = 15 if len(label) <= 3 else 10.5
+        o.append(f'<g class="coin" style="animation-delay:{1.9 + i * .15 + n * .1:.2f}s">'
+                 f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{r * .74:.1f}" fill="{fill}" stroke="{ink}" stroke-width="1.4"/>'
+                 f'<text x="{cx:.1f}" y="{cy + size * .36:.1f}" text-anchor="middle" font-size="{size}" font-weight="700" '
+                 f'letter-spacing="{.5 if size < 12 else 0}" fill="{fg}">{esc(label)}</text></g>')
+    return "".join(o), css
+
+
+STICKER_CSS = (f".card{{animation:deal .6s {EASE} both}}@keyframes deal{{from{{opacity:0;transform:translateY(18px)}}}}"
+               f".coin{{animation:coin .4s {EASE} both}}@keyframes coin{{from{{opacity:0}}}}")
+
+
+def sticker_set(t, compact=False):
+    """All six cards: 3x2 on wide screens, 2 per row on phones."""
+    W, m, cols, sc, gx = (440, 18, 2, .62, 16) if compact else (1200, 48, 3, 1.12, 36)
+    cw = CW * sc
+    x0 = (W - cols * cw - (cols - 1) * gx) / 2
+    rows = -(-len(PROJECTS) // cols)
+    rh = max(sticker_layout(p["slug"])["H"] for p in PROJECTS) * sc + (22 if compact else 40)
+    H = round(24 + rows * rh)
+    css = f":root{{--accent:{t['accent']}}}" + PORTRAIT_CSS + HERO_CSS + STICKER_CSS
+    body = [f'<rect width="{W}" height="{H}" rx="6" fill="{t["paper"]}"/>']
+    for i, p in enumerate(PROJECTS):
+        g, c = sticker(t, i, p, key=f"s{p['slug']}{'c' if compact else ''}")
+        css += c
+        x, y = x0 + (i % cols) * (cw + gx), 24 + (i // cols) * rh
+        body.append(f'<g transform="translate({x:.1f} {y:.1f}) scale({sc})"><g class="card" style="animation-delay:{i * .1:.1f}s">{g}</g></g>')
+    desc = " ".join(f'Card {i + 1}, {p["name"]}: {p["pitch"]}' for i, p in enumerate(PROJECTS))
+    return svg(W, H, "Projects, as a set of die-cut cards", desc, css, "".join(body))
+
+
+def sticker_preview(t, slug):
+    """One card on the hero's paper, for review before the whole set is built."""
+    i = next(n for n, p in enumerate(PROJECTS) if p["slug"] == slug)
+    L = sticker_layout(slug)
+    W, H = 420, round(L["H"] + 130)
+    body, css = sticker(t, i, PROJECTS[i], key=f"s{slug}")
+    css = f":root{{--accent:{t['accent']}}}" + PORTRAIT_CSS + HERO_CSS + STICKER_CSS + css
+    inner = f'<g transform="translate({(W - CW) / 2:.0f} 92)"><g class="card">{body}</g></g>'
+    return svg(W, H, f"{PROJECTS[i]['name']} card", PROJECTS[i]["pitch"], css,
+               frame(t, W, H, "SET 01 · PROJECTS", f"{i + 1:02d}/{len(PROJECTS):02d}", 24) + inner)
+
+
+def sticker_single(t, slug):
+    """One card on its own, so the README can wrap each in its own link. All six share one height so a row lines up."""
+    i = next(n for n, p in enumerate(PROJECTS) if p["slug"] == slug)
+    W, H = CW + 36, round(max(sticker_layout(p["slug"])["H"] for p in PROJECTS) + 30)
+    body, css = sticker(t, i, PROJECTS[i], key=f"s{slug}")
+    css = f":root{{--accent:{t['accent']}}}" + PORTRAIT_CSS + HERO_CSS + STICKER_CSS + css
+    y = (H - 8 - sticker_layout(slug)["H"]) / 2
+    return svg(W, H, f"{PROJECTS[i]['name']}: open it", PROJECTS[i]["pitch"], css,
+               f'<rect width="{W}" height="{H}" fill="{t["paper"]}"/>'
+               f'<g transform="translate(14 {y:.1f})"><g class="card">{body}</g></g>')
+
+
+# icons for the link badges: plain marks drawn in a 20px box, not other companies' logos
+LINKS = [("site", "kedhar.pages.dev", "https://kedhar.pages.dev", "globe"),
+         ("21st", "21st.dev", "https://21st.dev/@kedhareswer", "21"),
+         ("linkedin", "linkedin", "https://linkedin.com/in/kedhareswernaidu", "in"),
+         ("kaggle", "kaggle", "https://www.kaggle.com/kedhareswernaidu", "k")]
+
+
+def link_badge(t, n, label, icon):
+    W, H = round(54 + len(label) * 10.2 + 16), 44
+    ink, chip = t["ink"], t["chips"][n % 6]
+    if icon == "globe":
+        mark = (f'<circle cx="23" cy="22" r="9" fill="none" stroke="{ink}" stroke-width="1.8"/>'
+                f'<ellipse cx="23" cy="22" rx="4" ry="9" fill="none" stroke="{ink}" stroke-width="1.6"/>'
+                f'<line x1="14" y1="22" x2="32" y2="22" stroke="{ink}" stroke-width="1.6"/>')
+    else:
+        mark = (f'<rect x="12" y="11" width="22" height="22" rx="5" fill="{ink}"/>'
+                f'<text x="23" y="27" text-anchor="middle" font-size="{13 if len(icon) == 1 else 11}" font-weight="700" '
+                f'fill="{chip}">{icon}</text>')
+    return svg(W, H, label, f"Link: {label}", "",
+               f'<rect width="{W}" height="{H}" rx="8" fill="{chip}"/>{mark}'
+               f'<text x="44" y="28" font-size="17" fill="{ink}">{esc(label)}</text>'
+               f'<text x="{W - 14}" y="27" text-anchor="end" font-size="13" fill="{ink}" fill-opacity=".55">↗</text>')
+
+
 # ---------------------------------------------------------------- training log (daily Action)
 
 def api(url, token, data=None):
@@ -457,7 +651,7 @@ def streaks(counts, today):
     return cur, best
 
 
-GLYPHS = [(0, "·", .18), (1, ":", .5), (3, "+", .75), (6, "x", 1), (10, "#", 1)]  # (min commits, glyph, opacity)
+GLYPHS = [(0, "·", .3), (1, "░", 1), (3, "▒", 1), (6, "▓", 1), (10, "█", 1)]  # (min commits, glyph, opacity): shade blocks fill up as commits rise
 
 
 def summarize(data):
@@ -476,13 +670,12 @@ def summarize(data):
 def training(t, s, narrow=False):
     """The year as a grid of characters. Wide: 53 weeks with the totals beside it. Narrow (phones): the last 26 weeks, totals below."""
     today, first = dt.date.fromisoformat(s["today"]), dt.date.fromisoformat(s["first"])
-    W, m, weeks, H = (440, 24, 26, 500) if narrow else (1200, 48, 53, 330)
-    cw, ch, gx, gy = 14.6, 22, m, 118
+    W, m, weeks, H = (440, 24, 26, 480) if narrow else (1200, 48, 53, 260)
+    cw, ch, gx, gy = 14.6, 22, m, 64
     skip = 53 - weeks  # narrow drops the oldest columns
     css = (".c{animation:fade .4s ease-out both}@keyframes fade{from{opacity:0}}"
            f".scan{{animation:scan 9s linear 2s infinite both}}@keyframes scan{{from{{transform:translateX(0)}}to{{transform:translateX({weeks * cw:.0f}px)}}}}")
-    title = "ACTIVITY · LAST 6 MONTHS" if narrow else "ACTIVITY · PUBLIC COMMITS, LAST 12 MONTHS"
-    body = [frame(t, W, H, title, f"updated {today}", m)]
+    body = [f'<rect width="{W}" height="{H}" rx="6" fill="{t["paper"]}"/>']
     for col in range(weeks):
         cells = []
         for row in range(7):
@@ -490,7 +683,7 @@ def training(t, s, narrow=False):
             if i >= len(s["levels"]):
                 break
             _, g, o = GLYPHS[int(s["levels"][i])]
-            fill = t["accent"] if g == "#" else t["ink"]
+            fill = t["ink"] if g == "·" else t["accent"]
             cells.append(f'<text x="{gx + col * cw:.1f}" y="{gy + row * ch}" font-size="15" fill="{fill}" fill-opacity="{o}">{g}</text>')
         start = first + dt.timedelta(days=(col + skip) * 7)
         if start.day <= 7:
@@ -502,14 +695,21 @@ def training(t, s, narrow=False):
              (f"{best} days", "longest streak"), (f"{s['stars']}", "stars")]
     for k, (v, label) in enumerate(stats):
         # 26px keeps "168 days" (~125px wide in mono) clear of the next column even at 3-digit streaks
-        x, y = (m + (k % 2) * 200, 300 + (k // 2) * 82) if narrow else (868 + (k % 2) * 150, 128 + (k // 2) * 82)
+        x, y = (m + (k % 2) * 200, 342 + (k // 2) * 82) if narrow else (868 + (k % 2) * 150, 74 + (k // 2) * 82)
         body += [f'<text x="{x}" y="{y}" font-size="26" font-weight="700" fill="{t["accent"] if k == 0 else t["ink"]}">{v}</text>',
                  f'<text x="{x}" y="{y + 22}" font-size="12" letter-spacing="1" fill="{t["ink"]}" fill-opacity=".6">{label.upper()}</text>']
-    key = "· 0   : 1-2   + 3-5   x 6-9   # 10+"
-    lines = ([f"One character per day · {s['repos']} public repos", key] if narrow else
-             [f"One character per day, denser = more commits:  {key}   · {s['repos']} public repos"])
-    for i, line in enumerate(reversed(lines)):
-        body.append(f'<text x="{gx}" y="{H - 40 - 22 * i}" font-size="13" fill="{t["ink"]}" fill-opacity=".6">{line}</text>')
+    # the key draws each level in the grid's own glyph, size and colour, so it reads like GitHub's "less ... more"
+    ky = gy + 7 * ch + 22
+    key = [f'<text x="{gx}" y="{ky}" font-size="13" fill="{t["ink"]}" fill-opacity=".6">COMMITS A DAY</text>']
+    for j, (lo, g, o) in enumerate(GLYPHS):
+        x = gx + j * 74 if narrow else gx + 130 + j * 66
+        label = f"{lo}+" if j == len(GLYPHS) - 1 else (f"{lo}" if j == 0 else f"{lo}-{GLYPHS[j + 1][0] - 1}")
+        kx = ky + 24 if narrow else ky
+        key.append(f'<text x="{x}" y="{kx}" font-size="15" fill="{t["ink"] if g == "·" else t["accent"]}" fill-opacity="{o}">{g}</text>'
+                   f'<text x="{x + 15}" y="{kx}" font-size="13" fill="{t["ink"]}" fill-opacity=".6">{label}</text>')
+    body += key
+    rx, ry = (gx, ky + 52) if narrow else (868, ky)
+    body.append(f'<text x="{rx}" y="{ry}" font-size="13" fill="{t["ink"]}" fill-opacity=".6">{s["repos"]} PUBLIC REPOS</text>')
     span = "6 months" if narrow else "12 months"
     return svg(W, H, "Activity", f"Public commits over the last {span} drawn as a grid of characters: {s['year']} commits in 12 months, "
                f"current streak {cur} day{'s' * (cur != 1)}, longest streak {best} day{'s' * (best != 1)}, {s['stars']} stars, {s['repos']} public repos.",
@@ -520,6 +720,17 @@ def write(name, fn, *args):
     OUT.mkdir(exist_ok=True)
     for theme, t in THEMES.items():
         (OUT / f"{name}-{theme}.svg").write_text(fn(t, *args), encoding="utf-8")
+
+
+def write_readme_parts():
+    """The README is dark only: one image per project card and per link badge, each wrapped in its own link."""
+    t = THEMES["dark"]
+    for sub in ("projects", "links"):
+        (OUT / sub).mkdir(parents=True, exist_ok=True)
+    for p in PROJECTS:
+        (OUT / "projects" / f"{p['slug']}.svg").write_text(sticker_single(t, p["slug"]), encoding="utf-8")
+    for n, (key, label, _, icon) in enumerate(LINKS):
+        (OUT / "links" / f"{key}.svg").write_text(link_badge(t, n, label, icon), encoding="utf-8")
 
 
 def write_training(s):
@@ -534,10 +745,24 @@ if __name__ == "__main__":
     elif sys.argv[1:] == ["shots"]:  # for scripts/shots.cjs
         print(json.dumps({p["slug"]: p["shot"] for p in PROJECTS}))
         sys.exit()
+    elif sys.argv[1:2] == ["card"]:  # preview one sticker card: output/card-<slug>-<theme>.svg
+        for theme, t in THEMES.items():
+            (ROOT / "output" / f"card-{sys.argv[2]}-{theme}.svg").write_text(sticker_preview(t, sys.argv[2]), encoding="utf-8")
+    elif sys.argv[1:] == ["parts"]:  # README pieces for the mock-up: output/parts/{card,link}-*-dark.svg
+        (ROOT / "output" / "parts").mkdir(exist_ok=True)
+        t = THEMES["dark"]
+        for p in PROJECTS:
+            (ROOT / "output" / "parts" / f"card-{p['slug']}-dark.svg").write_text(sticker_single(t, p["slug"]), encoding="utf-8")
+        for n, (key, label, _, icon) in enumerate(LINKS):
+            (ROOT / "output" / "parts" / f"link-{key}-dark.svg").write_text(link_badge(t, n, label, icon), encoding="utf-8")
+    elif sys.argv[1:] == ["set"]:  # preview the sticker set: output/set-<theme>.svg, output/set-narrow-<theme>.svg
+        for theme, t in THEMES.items():
+            (ROOT / "output" / f"set-{theme}.svg").write_text(sticker_set(t), encoding="utf-8")
+            (ROOT / "output" / f"set-narrow-{theme}.svg").write_text(sticker_set(t, True), encoding="utf-8")
     elif sys.argv[1:] == ["training", "--cached"]:
         write_training(json.loads((OUT / "training.json").read_text(encoding="utf-8")))
     else:
         write("hero", hero)
         write("hero-narrow", hero_narrow)
-        write_projects()
+        write_readme_parts()
     print("done")
