@@ -14,6 +14,7 @@ import functools
 import hashlib
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -828,7 +829,7 @@ def training(t, s, narrow=False):
         key.append(cell(t, gx + 50 + j * cw, ky - 13, j, h=15))
     key.append(f'<text x="{gx + 58 + 5 * cw:.1f}" y="{ky}" font-size="13" letter-spacing="1" fill="{t["ink"]}" fill-opacity=".6">MORE</text>')
     body += key
-    rx, ry, anchor = (W - m, ky, "end") if narrow else (W - m, ky, "end")
+    rx, ry, anchor = (m, H - 14, "start") if narrow else (W - m, ky, "end")  # phones: under the stats, clear of the key
     body.append(f'<text x="{rx}" y="{ry}" text-anchor="{anchor}" font-size="13" letter-spacing="1" fill="{t["ink"]}" fill-opacity=".6">'
                 f'{s["repos"]} PUBLIC REPOS · {s["stars"]} STARS</text>')
     span = "6 months" if narrow else "12 months"
@@ -921,6 +922,57 @@ def trophies(t, s, narrow=False, shelf=False):
     return svg(W, H, "Trophies", desc, css, "".join(body))
 
 
+# ---------------------------------------------------------------- one frame around the whole profile
+
+def framed(t, src, sheet, top=False, bottom=False, left=False, right=False, cell=None):
+    """Draw this image's share of one frame that runs around the whole README. GitHub shows the profile as separate
+    images, so each carries the edges that pass through it: the hero the top, every row the sides, the activity panel
+    the bottom, and the orange offset print (like the project cards) on the right and below. Sizes scale with the row
+    (sheet = the row's full width), so every row, at 100% of the column, draws the frame at the same weight.
+    cell = (w, h): lay the image centred on paper of that size instead (the project cards)."""
+    u = sheet / 1200
+    R, O, sw = 10 * u, 8 * u, 2.4 * u
+    w, h = map(float, re.search(r'viewBox="0 0 ([\d.]+) ([\d.]+)"', src).group(1, 2))
+    inner = re.sub(r"^<svg ", f'<svg x="{(cell[0] - w) / 2 if cell else 0:.1f}" y="{(cell[1] - h) / 2 if cell else 0:.1f}" ', src.strip())
+    if cell:
+        w, h = cell
+    tl, tr, br, bl = top and left, top and right, bottom and right, bottom and left
+    W, H = w + (O if right else 0), h + (O if bottom else 0)
+    i = sw / 2
+    x0, y0, x1, y1 = i, i, w - i, h - i
+    d = []
+    if top:
+        d.append(f"M{x0 + R * tl:.1f} {y0:.1f}H{x1 - R * tr:.1f}" + (f"a{R:.1f} {R:.1f} 0 0 1 {R:.1f} {R:.1f}" if tr else ""))
+    if right:
+        d.append(f"M{x1:.1f} {y0 + R if tr else 0:.1f}V{y1 - R if br else h:.1f}" + (f"a{R:.1f} {R:.1f} 0 0 1 -{R:.1f} {R:.1f}" if br else ""))
+    if bottom:
+        d.append(f"M{x1 - R * br:.1f} {y1:.1f}H{x0 + R * bl:.1f}" + (f"a{R:.1f} {R:.1f} 0 0 1 -{R:.1f} -{R:.1f}" if bl else ""))
+    if left:
+        d.append(f"M{x0:.1f} {y1 - R if bl else h:.1f}V{y0 + R if tl else 0:.1f}" + (f"a{R:.1f} {R:.1f} 0 0 1 {R:.1f} -{R:.1f}" if tl else ""))
+    # the print: the sheet shifted by (O, O), running on past the edges this image doesn't close
+    px0, py0 = (O if left else -40 * u), (O if top else -40 * u)
+    px1, py1 = (w + O if right else w + 40 * u), (h + O if bottom else h + 40 * u)
+    paper = (f'<path d="M{R * tl:.1f} 0H{w - R * tr:.1f}' + (f'a{R:.1f} {R:.1f} 0 0 1 {R:.1f} {R:.1f}' if tr else '')
+             + f'V{h - R * br:.1f}' + (f'a{R:.1f} {R:.1f} 0 0 1 -{R:.1f} {R:.1f}' if br else '')
+             + f'H{R * bl:.1f}' + (f'a{R:.1f} {R:.1f} 0 0 1 -{R:.1f} -{R:.1f}' if bl else '')
+             + f'V{R * tl:.1f}' + (f'a{R:.1f} {R:.1f} 0 0 1 {R:.1f} -{R:.1f}' if tl else '') + f'Z" fill="{t["paper"]}"/>')
+    print_ = (f'<clipPath id="fc"><rect width="{W:.1f}" height="{H:.1f}"/></clipPath>'
+              f'<rect clip-path="url(#fc)" x="{px0:.1f}" y="{py0:.1f}" width="{px1 - px0:.1f}" height="{py1 - py0:.1f}" '
+              f'rx="{R:.1f}" fill="{t["accent"]}"/>') if (right or bottom) else ""
+    edge = f'<path d="{"".join(d)}" fill="none" stroke="{t["ink"]}" stroke-width="{sw:.2f}" stroke-linecap="square"/>' if d else ""
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W:.1f} {H:.1f}" width="{W:.1f}" height="{H:.1f}">'
+            f'{print_}{paper}{inner}{edge}</svg>\n')
+
+
+CARD_CELL = (400, 443)  # a project card (336 x 419) on its third of the sheet
+
+
+def row_widths(ws, sheet=1200):
+    """README width % for the images of one row, so the row, offset included, fills the column without wrapping."""
+    total = sheet * 1208 / 1200
+    return [round(100 * w / total - .01, 2) for w in ws]
+
+
 def write(name, fn, *args):
     OUT.mkdir(exist_ok=True)
     for theme, t in THEMES.items():
@@ -933,18 +985,24 @@ def write_readme_parts():
     for sub in ("projects", "links"):
         (OUT / sub).mkdir(parents=True, exist_ok=True)
     for p in PROJECTS:
-        (OUT / "projects" / f"{p['slug']}.svg").write_text(sticker_single(t, p["slug"]), encoding="utf-8")
+        c = [q["slug"] for q in PROJECTS].index(p["slug"]) % 3
+        (OUT / "projects" / f"{p['slug']}.svg").write_text(
+            framed(t, sticker_single(t, p["slug"]), 1200, left=c == 0, right=c == 2, cell=CARD_CELL), encoding="utf-8")
+    last = len(LINKS) - 1
     for n, (key, label, _, icon) in enumerate(LINKS):
-        (OUT / "links" / f"{key}.svg").write_text(link_badge(t, n, label, icon), encoding="utf-8")
-        (OUT / "links" / f"{key}-narrow.svg").write_text(link_badge(t, n, label, icon, narrow=True), encoding="utf-8")
+        for suffix, narrow in (("", False), ("-narrow", True)):
+            (OUT / "links" / f"{key}{suffix}.svg").write_text(
+                framed(t, link_badge(t, n, label, icon, narrow), 1200, left=n == 0, right=n == last), encoding="utf-8")
 
 
 def write_training(s):
-    write("training", training, s)
-    write("training-narrow", lambda t, s: training(t, s, narrow=True), s)
+    # activity closes the frame; the trophies only carry its sides
+    write("training", lambda t, s: framed(t, training(t, s), 1200, bottom=True, left=True, right=True), s)
+    write("training-narrow", lambda t, s: framed(t, training(t, s, narrow=True), 440, bottom=True, left=True, right=True), s)
     if "joined" in s:
-        write("trophies", lambda t, s: trophies(t, s, shelf=True), s)  # one shelf, smaller than the project cards
-        write("trophies-narrow", lambda t, s: trophies(t, s, narrow=True), s)
+        # one shelf, smaller than the project cards
+        write("trophies", lambda t, s: framed(t, trophies(t, s, shelf=True), 1200, left=True, right=True), s)
+        write("trophies-narrow", lambda t, s: framed(t, trophies(t, s, narrow=True), 600, left=True, right=True), s)
     (OUT / "training.json").write_text(json.dumps(s, indent=1) + "\n", encoding="utf-8")  # lets the cards be redrawn offline
 
 
@@ -971,7 +1029,7 @@ if __name__ == "__main__":
     elif sys.argv[1:] == ["training", "--cached"]:
         write_training(json.loads((OUT / "training.json").read_text(encoding="utf-8")))
     else:
-        write("hero", hero)
-        write("hero-narrow", hero_narrow)
+        write("hero", lambda t: framed(t, hero(t), 1200, top=True, left=True, right=True))
+        write("hero-narrow", lambda t: framed(t, hero_narrow(t), 440, top=True, left=True, right=True))
         write_readme_parts()
     print("done")
