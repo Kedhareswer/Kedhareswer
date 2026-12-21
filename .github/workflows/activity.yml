@@ -22,6 +22,7 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
+      - run: python3 -m pip install --quiet pillow  # the trophies are drawn from photos
       - run: python3 scripts/test_build.py
       - run: python3 scripts/build.py training
         env:
