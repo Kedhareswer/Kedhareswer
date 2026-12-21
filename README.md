@@ -17,5 +17,5 @@
 
 <picture>
   <source media="(max-width: 600px)" srcset="./assets/training-narrow-dark.svg">
-  <img alt="Activity: public commits over the last 12 months as a grid of shade blocks, with commit total, streaks and stars." src="./assets/training-dark.svg" width="100%">
+  <img alt="Activity: GitHub contributions over the last year as a grid of orange blocks, with the total, active days, streaks, public repos and stars." src="./assets/training-dark.svg" width="100%">
 </picture>
