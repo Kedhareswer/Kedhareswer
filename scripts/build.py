@@ -1,6 +1,7 @@
 """Build the animated SVGs behind the profile README ("Kedhar, tokenized").
 
-    python scripts/build.py            hero, wide and phone layouts (needs Pillow, run locally)
+    python scripts/build.py            hero and project cards, wide and phone layouts (needs Pillow, run locally)
+    node scripts/shots.cjs             re-take the project screenshots used as card art (needs Playwright)
     python scripts/build.py training   activity cards (stdlib only; needs GITHUB_TOKEN, run by the daily Action)
     python scripts/build.py training --cached   redraw the activity cards from assets/training.json, no network
 
@@ -219,26 +220,39 @@ def hero_narrow(t):
 
 # ---------------------------------------------------------------- project cards (built with the hero)
 
-# Only facts the README already states publicly; private repos contribute nothing else.
+# A set of collectible cards, one per project. Only facts the README already states publicly; private repos add nothing.
+# Card art is a screenshot of each project's `shot` page, kept in assets/shots/<slug>.jpg (node scripts/shots.cjs); without one,
+# the art window falls back to a generated pattern.
 PROJECTS = [
-    dict(slug="21st", name="21st.dev catalog", url="https://21st.dev/@kedhareswer", link="21st.dev/@kedhareswer", kind="live",
-         pitch="118 free React components, published on 21st.dev.",
-         tags=["React", "TypeScript", "Tailwind", "shadcn/ui", "Three.js", "GSAP"], metric=("#1", "of 1,186 authors, Oct 2026")),
-    dict(slug="brain", name="Kedhar Brain", url="https://kedhar-brain.vercel.app", link="kedhar-brain.vercel.app", kind="live",
-         pitch="My notes as an agentic platform.", tags=["OKF bundle", "MCP tools", "Claude Managed Agents"]),
-    dict(slug="thesisflow", name="ThesisFlow-AI", url="https://thesisflow-ai.vercel.app/", link="thesisflow-ai.vercel.app", kind="live",
-         pitch="Research workspace for literature, writing and teams.", tags=["cited AI chat", "literature discovery", "team planning"]),
-    dict(slug="quantumpdf", name="QuantumPDF", url="https://github.com/Kedhareswer/QuantumPDF_ChatApp_VectorDB",
-         link="github.com/Kedhareswer/QuantumPDF…", kind="repo", pitch="Chat with documents, with hybrid search and citations.",
-         tags=["TypeScript", "RAG", "vector DB", "hybrid search"], metric=("19+", "LLM providers")),
-    dict(slug="chess", name="LLM Agentic Chess", url="https://llm-chess-agentic.vercel.app/", link="llm-chess-agentic.vercel.app",
-         kind="live", pitch="LLMs play each other in validated chess matches.", tags=["LLM agents", "move validation", "ELO ratings"]),
-    dict(slug="portfolio", name="kedhar.pages.dev", url="https://kedhar.pages.dev", link="kedhar.pages.dev", kind="live",
-         pitch="Work reel, case studies and a chatbot that answers as me.", tags=["portfolio", "case studies", "chatbot"]),
+    dict(slug="21st", shot="https://21st.dev/@kedhareswer", name="21st.dev catalog", url="https://21st.dev/@kedhareswer", link="21st.dev/@kedhareswer", kind="live",
+         type="COMPONENT LIBRARY", rarity="LEGENDARY", pitch="118 free React components, published on 21st.dev.",
+         tags=["React", "Tailwind", "shadcn/ui", "Three.js"], metric=("#1", "of 1,186 authors")),
+    dict(slug="brain", shot="https://kedhar-brain.vercel.app", name="Kedhar Brain", url="https://kedhar-brain.vercel.app", link="kedhar-brain.vercel.app", kind="live",
+         type="AGENT PLATFORM", rarity="HOLO", pitch="My notes as an agentic platform.",
+         tags=["OKF bundle", "MCP tools", "Claude Agents"]),
+    dict(slug="thesisflow", shot="https://thesisflow-ai.vercel.app/", name="ThesisFlow-AI", url="https://thesisflow-ai.vercel.app/", link="thesisflow-ai.vercel.app", kind="live",
+         type="RESEARCH WORKSPACE", rarity="HOLO", pitch="Cited AI chat, literature discovery and team planning.",
+         tags=["cited chat", "literature", "teams"]),
+    dict(slug="quantumpdf", shot="https://quantum-pdf.vercel.app", name="QuantumPDF", url="https://github.com/Kedhareswer/QuantumPDF_ChatApp_VectorDB",
+         link="github.com/Kedhareswer", kind="repo", type="RAG CHAT", rarity="HOLO",
+         pitch="Chat with documents, with hybrid search and citations.", tags=["TypeScript", "RAG", "vector DB"],
+         metric=("19+", "LLM providers")),
+    dict(slug="chess", shot="https://llm-chess-agentic.vercel.app/", name="LLM Agentic Chess", url="https://llm-chess-agentic.vercel.app/", link="llm-chess-agentic.vercel.app",
+         kind="live", type="AI ARENA", rarity="HOLO", pitch="LLMs play validated chess matches, rated by ELO.",
+         tags=["LLM agents", "ELO", "chess"]),
+    dict(slug="portfolio", shot="https://kedhar.pages.dev", name="kedhar.pages.dev", url="https://kedhar.pages.dev", link="kedhar.pages.dev", kind="live",
+         type="PORTFOLIO", rarity="HOLO", pitch="Work reel, case studies and a chatbot that answers as me.",
+         tags=["case studies", "chatbot"]),
 ]
-
-CARD_CSS = (f".chip{{animation:chip .45s {EASE} both}}@keyframes chip{{from{{opacity:0;transform:translateY(8px)}}}}"
-            ".dot{animation:pulse 2.4s ease-in-out infinite}@keyframes pulse{50%{opacity:.25}}")
+SHOTS = ROOT / "assets" / "shots"
+FOIL = {"HOLO": ["#ff6a2b", "#ff5fa2", "#8a6bff", "#26c6ff", "#3ddc84", "#ffd23f", "#ff6a2b"],
+        "LEGENDARY": ["#a8740b", "#ffd44d", "#fff4c2", "#e0a91b", "#8f5f00", "#ffd44d", "#a8740b"]}
+CARDS_CSS = (f".card{{animation:deal .6s {EASE} both}}@keyframes deal{{from{{opacity:0;transform:translateY(18px)}}}}"
+             # the holo sheen: one diagonal glint crosses each card, then rests a few seconds
+             ".sheen{opacity:0;animation:sheen 7s ease-in-out infinite both}"
+             "@keyframes sheen{0%{opacity:1;transform:translateX(-420px)}24%{opacity:1;transform:translateX(420px)}"
+             "25%,100%{opacity:0;transform:translateX(420px)}}"
+             ".dot{animation:pulse 2.4s ease-in-out infinite}@keyframes pulse{50%{opacity:.25}}")
 
 
 def wrap(text, width):
@@ -252,54 +266,137 @@ def wrap(text, width):
     return lines + [line]
 
 
-def project_card(t, i, p, narrow=False):
-    """One project as a card: number and status, name, pitch, tags as chips, a headline number, the link."""
-    ink, accent = t["ink"], t["accent"]
-    W, m = (440, 24) if narrow else (1200, 48)
-    head = f"PROJECT {i + 1:02d} / {len(PROJECTS):02d}"
-    body = [f'<text x="{m}" y="44" font-size="13" fill="{ink}" fill-opacity=".6">{head}</text>',
-            f'<circle class="dot" cx="{W - m - 4}" cy="39.5" r="4" fill="{accent if p["kind"] == "live" else ink}"/>',
-            f'<text x="{W - m - 16}" y="44" text-anchor="end" font-size="13" fill="{ink}" fill-opacity=".6">{p["kind"].upper()}</text>',
-            f'<line x1="{m}" y1="58" x2="{W - m}" y2="58" stroke="{t["rule"]}" stroke-opacity=".2"/>']
-    y = 102 if not narrow else 96
-    body.append(f'<text x="{m}" y="{y}" font-size="{26 if narrow else 34}" font-weight="700" fill="{ink}">{esc(p["name"])}</text>')
-    for k, line in enumerate(wrap(p["pitch"], 46 if narrow else 120)):
-        y += 30 if k == 0 else 22
-        body.append(f'<text x="{m}" y="{y}" font-size="{14 if narrow else 16}" fill="{ink}" fill-opacity=".75">{esc(line)}</text>')
-    x, y, delay = m, y + 16, .1
-    right = W - m if narrow else 820
-    for k, tag in enumerate(p["tags"]):
-        w = len(tag) * 8.4 + 16
-        if x + w > right:
-            x, y = m, y + 36
-        body.append(f'<g class="chip" style="animation-delay:{delay:.2f}s"><rect x="{x}" y="{y}" width="{w:.0f}" height="28" rx="5" '
-                    f'fill="{t["chips"][(k + i) % 6]}"/><text x="{x + 8}" y="{y + 19}" font-size="14" fill="{ink}">{esc(tag)}</text></g>')
-        x, delay = x + w + 6, delay + .08
-    y += 28
-    if narrow:
-        if p.get("metric"):
-            v, label = p["metric"]
-            y += 44
-            body.append(f'<text x="{m}" y="{y}" font-size="26" font-weight="700" fill="{accent}">{esc(v)}'
-                        f'<tspan font-size="12" font-weight="400" letter-spacing="1" fill="{ink}" fill-opacity=".6" dx="10">{esc(label.upper())}</tspan></text>')
-        y += 36
-        body.append(f'<text x="{m}" y="{y}" font-size="13" fill="{ink}" fill-opacity=".6">{esc(p["link"])} ↗</text>')
-        H = y + 28
-    else:
-        H = max(y + 34, 214)
-        if p.get("metric"):
-            v, label = p["metric"]
-            body += [f'<text x="{W - m}" y="112" text-anchor="end" font-size="44" font-weight="700" fill="{accent}">{esc(v)}</text>',
-                     f'<text x="{W - m}" y="136" text-anchor="end" font-size="12" letter-spacing="1" fill="{ink}" fill-opacity=".6">{esc(label.upper())}</text>']
-        body.append(f'<text x="{W - m}" y="{H - 30}" text-anchor="end" font-size="13" fill="{ink}" fill-opacity=".6">{esc(p["link"])} ↗</text>')
-    desc = f'{p["name"]}: {p["pitch"]} ' + (f'{p["metric"][0]} {p["metric"][1]}. ' if p.get("metric") else "") + ", ".join(p["tags"]) + "."
-    return svg(W, round(H), p["name"], desc, CARD_CSS, f'<rect width="{W}" height="{round(H)}" rx="6" fill="{t["paper"]}"/>' + "".join(body))
+def card_art(slug, w, h):
+    """The screenshot as a data URI (an SVG shown through <img> may not fetch anything), or None."""
+    f = SHOTS / f"{slug}.jpg"
+    if not f.exists():
+        return None
+    import base64
+    return "data:image/jpeg;base64," + base64.b64encode(f.read_bytes()).decode()
+
+
+def pattern_art(t, slug, x, y, w, h, fs):
+    """Fallback art: contour rings of characters, seeded by the slug."""
+    seed = int(hashlib.md5(slug.encode()).hexdigest()[:6], 16)
+    import math
+    cw, ch = fs * .6, fs * 1.15
+    cols, rows = int(w / cw), int(h / ch)
+    cx, cy, k = cols * (.3 + (seed % 40) / 100), rows * (.35 + (seed % 30) / 100), .45 + (seed % 7) / 20
+    ramp, out = " .:-=+*#", []
+    for r in range(rows):
+        row = "".join(ramp[int((math.sin(math.hypot((c - cx) * .55, r - cy) * k + seed % 5) + 1) / 2 * (len(ramp) - .01))]
+                      for c in range(cols))
+        out.append(f'<text x="{x}" y="{y + (r + 1) * ch:.1f}" font-size="{fs}" fill="{t["ink"]}" fill-opacity=".35" '
+                   f'xml:space="preserve" textLength="{cols * cw:.1f}">{esc(row)}</text>')
+    return "".join(out)
+
+
+def barcode(slug, x, y, w, h, color):
+    bits = bin(int(hashlib.md5(slug.encode()).hexdigest(), 16))[2:]
+    out, cx, i = [], x, 0
+    while cx < x + w - 3:
+        bw = 1 + int(bits[i % len(bits)]) + int(bits[(i + 1) % len(bits)])
+        if i % 2 == 0:
+            out.append(f'<rect x="{cx:.1f}" y="{y}" width="{bw}" height="{h}" fill="{color}"/>')
+        cx, i = cx + bw, i + 1
+    return "".join(out)
+
+
+def card(t, i, p, x, y, compact=False):
+    """One card at (x, y). Full cards carry the effect text and type chips; compact cards (phones) drop them."""
+    ink, paper, accent = t["ink"], t["paper"], t["accent"]
+    W, H, pad = (190, 300, 12) if compact else (360, 520, 20)
+    s = 13 if compact else 0  # unused by full cards
+    uid = f"{p['slug']}{'c' if compact else ''}"
+    gold = p["rarity"] == "LEGENDARY"
+    o = [f'<g class="card" style="animation-delay:{.15 + i * .1:.2f}s">',
+         f'<defs><linearGradient id="foil{uid}" x1="0" y1="0" x2="1" y2="1">'
+         + "".join(f'<stop offset="{k / 6:.3f}" stop-color="{c}"/>' for k, c in enumerate(FOIL[p["rarity"]]))
+         + f'</linearGradient><linearGradient id="glint{uid}" x1="0" y1="0" x2="1" y2="0">'
+         f'<stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".55"/>'
+         f'<stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>'
+         f'<clipPath id="cut{uid}"><rect x="{x}" y="{y}" width="{W}" height="{H}" rx="{10 if compact else 16}"/></clipPath>']
+    ax, ay, aw, ah = (x + pad, y + (56 if compact else 88), W - 2 * pad, 104 if compact else 190)
+    o.append(f'<clipPath id="art{uid}"><rect x="{ax}" y="{ay}" width="{aw}" height="{ah}" rx="5"/></clipPath></defs>')
+    o.append(f'<rect x="{x}" y="{y}" width="{W}" height="{H}" rx="{10 if compact else 16}" fill="{paper}" '
+             f'stroke="url(#foil{uid})" stroke-width="{4 if compact else 6}"/>')
+    o.append(f'<rect x="{x + pad / 2 + 2}" y="{y + pad / 2 + 2}" width="{W - pad - 4}" height="{H - pad - 4}" rx="{6 if compact else 10}" '
+             f'fill="none" stroke="{ink}" stroke-opacity=".14"/>')
+    fs_meta = 10 if compact else 12
+    o.append(f'<text x="{x + pad}" y="{y + (28 if compact else 42)}" font-size="{fs_meta}" fill="{ink}" fill-opacity=".6">'
+             f'{"" if compact else "KDR "}{i + 1:02d}/{len(PROJECTS):02d}</text>')
+    o.append(f'<text x="{x + W - pad}" y="{y + (28 if compact else 42)}" text-anchor="end" font-size="{fs_meta}" letter-spacing="1" '
+             f'font-weight="700" fill="{"#b07a00" if gold and t is THEMES["light"] else "#ffd44d" if gold else ink}" '
+             f'fill-opacity="{1 if gold else .55}">{"★ " if gold else ""}{p["rarity"]}</text>')
+    o.append(f'<text x="{x + pad}" y="{y + (46 if compact else 74)}" font-size="{11 if compact else 20}" font-weight="700" '
+             f'letter-spacing="{.5 if compact else 1}" fill="{ink}">{esc(p["type"])}</text>')
+    # art window: screenshot (or pattern) with a faint holo wash
+    art = card_art(p["slug"], aw, ah)
+    o.append(f'<rect x="{ax}" y="{ay}" width="{aw}" height="{ah}" rx="5" fill="{ink}" fill-opacity=".06"/>')
+    o.append(f'<g clip-path="url(#art{uid})">' + (
+        f'<image href="{art}" x="{ax}" y="{ay}" width="{aw}" height="{ah}" preserveAspectRatio="xMidYMin slice"/>' if art
+        else pattern_art(t, p["slug"], ax + 6, ay + 2, aw - 12, ah - 8, 8 if compact else 10))
+        + f'<rect x="{ax}" y="{ay}" width="{aw}" height="{ah}" fill="url(#foil{uid})" fill-opacity=".12"/></g>')
+    o.append(f'<rect x="{ax}" y="{ay}" width="{aw}" height="{ah}" rx="5" fill="none" stroke="{ink}" stroke-opacity=".35"/>')
+    if p.get("metric"):  # the headline number sits on the art's top-right corner, like a card's power
+        v, label = p["metric"]
+        big, small = (20, 8) if compact else (34, 10)
+        bw = max(len(v) * big * .62, len(label) * small * .62) + (12 if compact else 20)
+        bh = (34 if compact else 58)
+        bx, by = ax + aw - bw - (6 if compact else 10), ay + (6 if compact else 10)
+        o.append(f'<rect x="{bx:.0f}" y="{by}" width="{bw:.0f}" height="{bh}" rx="5" fill="{paper}" stroke="url(#foil{uid})" stroke-width="2"/>'
+                 f'<text x="{bx + bw / 2:.0f}" y="{by + big * .95:.0f}" text-anchor="middle" font-size="{big}" font-weight="700" fill="{accent}">{esc(v)}</text>'
+                 f'<text x="{bx + bw / 2:.0f}" y="{by + bh - (5 if compact else 9)}" text-anchor="middle" font-size="{small}" letter-spacing=".5" '
+                 f'fill="{ink}" fill-opacity=".7">{esc(label.upper())}</text>')
+    # name plate
+    py_ = ay + ah + (10 if compact else 14)
+    ph = 28 if compact else 44
+    o.append(f'<rect x="{ax}" y="{py_}" width="{aw}" height="{ph}" rx="5" fill="{ink}"/>'
+             f'<text x="{ax + (8 if compact else 14)}" y="{py_ + (19 if compact else 29)}" font-size="{13 if compact else 21}" font-weight="700" '
+             f'fill="{paper}">{esc(p["name"])}</text>')
+    o.append(f'<circle class="dot" cx="{ax + aw - (10 if compact else 16)}" cy="{py_ + ph / 2}" r="{3 if compact else 4}" '
+             f'fill="{accent if p["kind"] == "live" else paper}"/>')
+    ly = py_ + ph + (16 if compact else 22)
+    o.append(f'<text x="{ax}" y="{ly}" font-size="{9.5 if compact else 12}" fill="{ink}" fill-opacity=".65">{esc(p["link"])} ↗</text>')
+    if not compact:  # effect text and type chips
+        ey = ly + 12
+        o.append(f'<rect x="{ax}" y="{ey}" width="{aw}" height="76" rx="5" fill="{ink}" fill-opacity=".05" stroke="{ink}" stroke-opacity=".12"/>')
+        for k, line in enumerate(wrap(p["pitch"], 34)[:3]):
+            o.append(f'<text x="{ax + 12}" y="{ey + 24 + k * 21}" font-size="15" fill="{ink}" fill-opacity=".85">{esc(line)}</text>')
+        cx, cy = ax, ey + 88
+        for k, tag in enumerate(p["tags"]):
+            w = len(tag) * 7.3 + 14
+            if cx + w > ax + aw:
+                break
+            o.append(f'<rect x="{cx:.0f}" y="{cy}" width="{w:.0f}" height="24" rx="4" fill="{t["chips"][(k + i) % 6]}"/>'
+                     f'<text x="{cx + 7:.0f}" y="{cy + 16.5}" font-size="12" fill="{ink}">{esc(tag)}</text>')
+            cx += w + 5
+    fy = y + H - (14 if compact else 22)
+    o.append(barcode(p["slug"], x + pad, fy - (10 if compact else 14), 44 if compact else 70, 10 if compact else 14, ink))
+    o.append(f'<text x="{x + W - pad}" y="{fy}" text-anchor="end" font-size="{8 if compact else 10}" letter-spacing="1" fill="{ink}" '
+             f'fill-opacity=".55">KDR-{i + 1:02d} · 2026</text>')
+    o.append(f'<g clip-path="url(#cut{uid})"><rect class="sheen" x="{x + W / 2 - 60}" y="{y - 40}" width="120" height="{H + 80}" '
+             f'fill="url(#glint{uid})" transform="rotate(18 {x + W / 2} {y + H / 2})" style="animation-delay:{1.6 + i * .35:.2f}s;'
+             f'mix-blend-mode:{"overlay" if t is THEMES["light"] else "soft-light"}"/></g>')
+    o.append("</g>")
+    return "".join(o)
+
+
+def cards(t, compact=False):
+    W, m, cols, (cw, chh, gap) = (440, 24, 2, (190, 300, 12)) if compact else (1200, 36, 3, (360, 520, 24))
+    rows = -(-len(PROJECTS) // cols)
+    H = 72 + rows * chh + (rows - 1) * gap + 28
+    body = [frame(t, W, H, "SET 01 · PROJECTS", f"{len(PROJECTS)} CARDS", m)]
+    for i, p in enumerate(PROJECTS):
+        body.append(card(t, i, p, m + (i % cols) * (cw + gap), 84 + (i // cols) * (chh + gap), compact))
+    desc = " ".join(f'Card {i + 1}, {p["name"]} ({p["type"].lower()}): {p["pitch"]}' +
+                    (f' {p["metric"][0]} {p["metric"][1]}.' if p.get("metric") else "") for i, p in enumerate(PROJECTS))
+    return svg(W, H, "Projects, as a set of cards", desc, CARDS_CSS, "".join(body))
 
 
 def write_projects():
-    for i, p in enumerate(PROJECTS):
-        write(f"project-{p['slug']}", project_card, i, p)
-        write(f"project-{p['slug']}-narrow", lambda t, i, p: project_card(t, i, p, narrow=True), i, p)
+    write("projects", cards)
+    write("projects-narrow", lambda t: cards(t, compact=True))
 
 
 # ---------------------------------------------------------------- training log (daily Action)
@@ -434,6 +531,9 @@ def write_training(s):
 if __name__ == "__main__":
     if sys.argv[1:] == ["training"]:
         write_training(summarize(fetch_training(os.environ["GITHUB_TOKEN"], dt.datetime.now(dt.timezone.utc).date())))
+    elif sys.argv[1:] == ["shots"]:  # for scripts/shots.cjs
+        print(json.dumps({p["slug"]: p["shot"] for p in PROJECTS}))
+        sys.exit()
     elif sys.argv[1:] == ["training", "--cached"]:
         write_training(json.loads((OUT / "training.json").read_text(encoding="utf-8")))
     else:
