@@ -16,6 +16,11 @@
 
 
 <picture>
+  <source media="(max-width: 600px)" srcset="./assets/trophies-narrow-dark.svg">
+  <img alt="Trophies: all-time commits, pull requests, public repos, stars, followers and years on GitHub, each with a rank." src="./assets/trophies-dark.svg" width="100%">
+</picture>
+
+<picture>
   <source media="(max-width: 600px)" srcset="./assets/training-narrow-dark.svg">
   <img alt="Activity: GitHub contributions over the last year as a grid of orange blocks, with the total, active days, streaks, public repos and stars." src="./assets/training-dark.svg" width="100%">
 </picture>

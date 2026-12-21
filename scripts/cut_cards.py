@@ -72,7 +72,11 @@ def shapes(sheet):
     (OUT / "shapes.json").write_text(json.dumps(meta, indent=1) + "\n")
 
 
-def obj(slug, photo):
+def obj(slug, photo, keep_parts=False, open_gaps=False):
+    """keep_parts: keep every sizeable piece of the photo (a trophy's loose rays), not only the largest. Safe for one
+    object per photo; never for a sheet, where it would pull in shards of the neighbours.
+    open_gaps: white areas enclosed by the object (between a wreath and its cup) stay background, when they're big
+    enough not to be a highlight on the metal."""
     im = Image.open(photo).convert("L")
     g = np.asarray(im).astype(np.int16)
     w, h = im.size
@@ -83,8 +87,12 @@ def obj(slug, photo):
     bg = np.isin(lab, list(edge))
     fg = ndimage.binary_opening(~bg, iterations=2)
     lab, found = components(fg, fg.size * .01)
-    main = max(found)[2]
-    fg = ndimage.binary_fill_holes(lab == main)
+    keep = [k for size, _, k in found if keep_parts or k == max(found)[2]]
+    fg = ndimage.binary_fill_holes(np.isin(lab, keep))
+    if open_gaps:
+        hl, _ = ndimage.label(bg_cand & fg)
+        sizes = np.bincount(hl.ravel())
+        fg &= ~np.isin(hl, np.flatnonzero(sizes > fg.size * .0015)[1:])
     ys, xs = np.where(fg)
     box = (xs.min(), ys.min(), xs.max() + 1, ys.max() + 1)
     a = Image.fromarray((fg * 255).astype(np.uint8)).crop(box)
@@ -93,10 +101,11 @@ def obj(slug, photo):
     OUT.mkdir(parents=True, exist_ok=True)
     out.save(OUT / f"obj-{slug}.png", optimize=True)
     print(f"obj-{slug}.png {out.size}")
+    return box
 
 
 if __name__ == "__main__":
     if sys.argv[1] == "shapes":
         shapes(sys.argv[2])
     else:
-        obj(sys.argv[2], sys.argv[3])
+        obj(sys.argv[2], sys.argv[3], "--keep-parts" in sys.argv)

@@ -450,11 +450,14 @@ def shape(slug):
     return json.loads((CARDS / "shapes.json").read_text())[slug]
 
 
-def ascii_object(t, slug, cols, rows):
-    """The object as rows of characters, blank where its background was (like portrait())."""
+def ascii_object(t, slug, cols, rows, lift=1):
+    """The object as rows of characters, blank where its background was (like portrait()).
+    lift < 1 raises the shadows first, so chrome's black reflections don't read as holes."""
     from PIL import Image, ImageOps
     im = Image.open(CARDS / f"obj-{slug}.png").convert("LA").resize((cols, rows), Image.LANCZOS)
     gray, alpha = im.split()
+    if lift != 1:
+        gray = gray.point(lambda v: round(255 * (v / 255) ** lift))
     fg = alpha.point(lambda v: 255 if v > 110 else 0)
     gray = ImageOps.equalize(gray, mask=fg)
     ramp = t["ramp"].strip()
@@ -686,7 +689,19 @@ def fetch_training(token, today):
         after = json.dumps(repos["pageInfo"]["endCursor"])
     today = max(dt.date.fromisoformat(d) for d in cal)  # the calendar's own "today" (UTC on GitHub's side)
     return {"counts": {d: n for d, (n, _) in sorted(cal.items()) if n}, "levels": {d: lv for d, (_, lv) in sorted(cal.items())},
-            "repos": total, "stars": stars, "today": today.isoformat()}
+            "repos": total, "stars": stars, "today": today.isoformat(), **fetch_trophies(token)}
+
+
+def fetch_trophies(token):
+    """The shelf's numbers: all-time commits (summed year by year), pull requests, followers and the year joined."""
+    gql = lambda q: api("https://api.github.com/graphql", token, {"query": "{user(login:\"%s\"){%s}}" % (USER, q)})["data"]["user"]
+    u = gql("createdAt followers{totalCount} pullRequests{totalCount} contributionsCollection{contributionYears}")
+    years = u["contributionsCollection"]["contributionYears"]
+    per = gql(" ".join(f'y{y}:contributionsCollection(from:"{y}-01-01T00:00:00Z",to:"{y}-12-31T23:59:59Z")'
+                       f'{{totalCommitContributions restrictedContributionsCount}}' for y in years))
+    commits = sum(v["totalCommitContributions"] for v in per.values())
+    return {"commits": commits, "prs": u["pullRequests"]["totalCount"], "followers": u["followers"]["totalCount"],
+            "joined": u["createdAt"][:10]}
 
 
 def streaks(counts, today):
@@ -726,7 +741,8 @@ def summarize(data):
                               str(max(i for i, (lo, _, _) in enumerate(GLYPHS) if counts.get(d, 0) >= lo)) for d in days),
             "year": sum(n for d, n in counts.items() if first <= d <= today), "cur": cur, "best": best,
             "active": sum(1 for d, n in counts.items() if first <= d <= today and n),
-            "stars": data["stars"], "repos": data["repos"]}
+            "stars": data["stars"], "repos": data["repos"],
+            **{k: data[k] for k in ("commits", "prs", "followers", "joined") if k in data}}
 
 
 def training(t, s, narrow=False):
@@ -774,6 +790,83 @@ def training(t, s, narrow=False):
                css, "".join(body))
 
 
+# ---------------------------------------------------------------- trophies
+# (key, label, thresholds for S / A / B / C, the title each rank earns). Each rank has its own chrome trophy, photographed
+# by ChatGPT like the cards' art (assets/cards/obj-rank-<s|a|b|c>.png): S a starred championship cup in a full wreath,
+# A a two-handled cup in laurels, B a plain cup, C a medal. ranks.json says where each one's round medallion is.
+TROPHIES = [("commits", "COMMITS", (2000, 1000, 300, 50), ("Ultra Committer", "Hyper Committer", "High Committer", "Committer")),
+            ("prs", "PULL REQUESTS", (500, 200, 50, 5), ("Ultra Puller", "Hyper Puller", "High Puller", "Puller")),
+            ("repos", "PUBLIC REPOS", (100, 50, 20, 5), ("Hyper Repo Creator", "High Repo Creator", "Repo Creator", "First Repo")),
+            ("stars", "STARS", (200, 50, 10, 1), ("Super Stargazer", "High Stargazer", "Stargazer", "First Star")),
+            ("followers", "FOLLOWERS", (200, 50, 10, 1), ("Super Celebrity", "Famous User", "Known User", "First Friend")),
+            ("years", "YEARS ON GITHUB", (10, 5, 2, 1), ("Ancient User", "Village Elder", "Regular", "Newcomer"))]
+
+
+def trophy_values(s):
+    today, joined = dt.date.fromisoformat(s["today"]), dt.date.fromisoformat(s["joined"])
+    years = today.year - joined.year - ((today.month, today.day) < (joined.month, joined.day))
+    return {**s, "years": years}
+
+
+def trophies(t, s, narrow=False):
+    """Six trophies, each on a cut-paper tile like the project cards (ink outline, accent offset print): a laurel-wreathed
+    cup in the portrait's characters with its rank on the bowl, then the number, the title it earns and what it counts."""
+    ink, accent, paper = t["ink"], t["accent"], t["paper"]
+    card_fill = "#fbf8f1" if t is THEMES["light"] else "#1c1915"
+    v = trophy_values(s)
+    cols = 2 if narrow else 3
+    W, tw, m = (600, 272, 18) if narrow else (1200, 352, 36)
+    gap = (W - 2 * m - 8 - cols * tw) / (cols - 1)
+    cw_, chh, fs, art_h = (2.4, 3.8, 4, 200) if narrow else (2.6, 4.1, 4.3, 236)
+    th, rowgap = art_h + 106, 30
+    nrows = -(-len(TROPHIES) // cols)
+    H = round(24 + nrows * th + (nrows - 1) * rowgap + 34)
+    from PIL import Image
+    spots = json.loads((CARDS / "ranks.json").read_text())
+
+    def art_for(r):  # each rank its own trophy, fitted into the same box and standing on the same line
+        im = Image.open(CARDS / f"obj-rank-{r}.png")
+        rows = int(art_h / chh)
+        cols = int(rows * chh * im.width / im.height / cw_)
+        if cols * cw_ > tw - 40:
+            cols = int((tw - 40) / cw_)
+            rows = round(cols * cw_ * im.height / im.width / chh)
+        return rows, cols, ascii_object(t, f"rank-{r}", cols, rows, lift=.5)
+    arts = {r: art_for(r) for r in "sabc"}
+    body, css = [f'<rect width="{W}" height="{H}" rx="6" fill="{paper}"/>'], []
+    for i, (key, label, cuts, titles) in enumerate(TROPHIES):
+        n = v[key]
+        r = next((k for k, c in enumerate(cuts) if n >= c), None)
+        rank, title = ("SABC"[r], titles[r]) if r is not None else ("C", "Not yet")
+        rows, ccols, lines = arts[rank.lower()]
+        spot = spots[rank.lower()]
+        col, row = i % cols, i // cols
+        x, y = m + col * (tw + gap), 24 + row * (th + rowgap)
+        cx = x + tw / 2
+        base = y + 14 + art_h  # every trophy stands on this line
+        py = base - 20 - (rows - 1) * chh
+        art, c = portrait_svg(t, lines, cx - ccols * cw_ / 2, py, cw_, chh, fs, start=.5 + i * .18, sweep=1.4, key=f"t{i}")
+        css.append(c)
+        top = py + 20 - fs * .75
+        mx, bowl = cx - ccols * cw_ / 2 + spot["fx"] * ccols * cw_, top + spot["fy"] * rows * chh  # its round medallion
+        cr = max(16, min(22, spot["fr"] * ccols * cw_))
+        body.append(
+            f'<g class="tro" style="animation-delay:{.15 + i * .1:.2f}s">'
+            f'<rect x="{x + 7:.1f}" y="{y + 8}" width="{tw}" height="{th}" rx="14" fill="{accent}"/>'
+            f'<rect x="{x:.1f}" y="{y}" width="{tw}" height="{th}" rx="14" fill="{card_fill}" stroke="{ink}" stroke-width="2.2"/>'
+            f'{art}'
+            f'<g class="coin" style="animation-delay:{1.5 + i * .15:.2f}s">'
+            f'<circle cx="{mx:.1f}" cy="{bowl:.1f}" r="{cr:.1f}" fill="{accent if rank == "S" else card_fill}" stroke="{accent if rank != "S" else ink}" stroke-width="2"/>'
+            f'<text x="{mx:.1f}" y="{bowl + cr * .36:.1f}" text-anchor="middle" font-size="{cr:.1f}" font-weight="700" fill="{card_fill if rank == "S" else accent}">{rank}</text></g>'
+            f'<text x="{cx:.1f}" y="{base + 40:.1f}" text-anchor="middle" font-size="30" font-weight="700" fill="{accent}">{n:,}</text>'
+            f'<text x="{cx:.1f}" y="{base + 64:.1f}" text-anchor="middle" font-size="15" font-weight="700" fill="{ink}">{esc(title)}</text>'
+            f'<text x="{cx:.1f}" y="{base + 84:.1f}" text-anchor="middle" font-size="11" letter-spacing="1.6" fill="{ink}" fill-opacity=".62">{label}</text></g>')
+    desc = "Trophies: " + ", ".join(f"{v[k]:,} {l.lower()}" for k, l, _, _ in TROPHIES) + "."
+    css = (f".tro{{animation:deal .6s {EASE} both}}@keyframes deal{{from{{opacity:0;transform:translateY(14px)}}}}"
+           f".coin{{animation:coin .4s {EASE} both}}@keyframes coin{{from{{opacity:0}}}}" + PORTRAIT_CSS + "".join(css))
+    return svg(W, H, "Trophies", desc, css, "".join(body))
+
+
 def write(name, fn, *args):
     OUT.mkdir(exist_ok=True)
     for theme, t in THEMES.items():
@@ -795,6 +888,9 @@ def write_readme_parts():
 def write_training(s):
     write("training", training, s)
     write("training-narrow", lambda t, s: training(t, s, narrow=True), s)
+    if "joined" in s:
+        write("trophies", trophies, s)
+        write("trophies-narrow", lambda t, s: trophies(t, s, narrow=True), s)
     (OUT / "training.json").write_text(json.dumps(s, indent=1) + "\n", encoding="utf-8")  # lets the cards be redrawn offline
 
 
