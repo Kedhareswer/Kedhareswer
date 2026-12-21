@@ -243,7 +243,7 @@ def fetch_training(token, today):
     m = dt.date(start.year, start.month, 1)
     while m <= today:
         nxt = dt.date(m.year + m.month // 12, m.month % 12 + 1, 1)
-        q = f"author:{USER} committer-date:{m}..{nxt - dt.timedelta(days=1)}"
+        q = f"author:{USER} committer-date:{m}..{nxt - dt.timedelta(days=1)} is:public"  # public only, whatever the token can see
         for page in range(1, 11):  # shortcut: search caps at 1,000 commits per month; split by week if a month ever exceeds it
             res = api("https://api.github.com/search/commits?" + urllib.parse.urlencode(
                 {"q": q, "per_page": 100, "page": page}), token)
