@@ -217,6 +217,91 @@ def hero_narrow(t):
                frame(t, W, H, "FIG. 01 — SELF, TOKENIZED", "kedhar.pages.dev", m) + face + bio + foot)
 
 
+# ---------------------------------------------------------------- project cards (built with the hero)
+
+# Only facts the README already states publicly; private repos contribute nothing else.
+PROJECTS = [
+    dict(slug="21st", name="21st.dev catalog", url="https://21st.dev/@kedhareswer", link="21st.dev/@kedhareswer", kind="live",
+         pitch="118 free React components, published on 21st.dev.",
+         tags=["React", "TypeScript", "Tailwind", "shadcn/ui", "Three.js", "GSAP"], metric=("#1", "of 1,186 authors, Oct 2026")),
+    dict(slug="brain", name="Kedhar Brain", url="https://kedhar-brain.vercel.app", link="kedhar-brain.vercel.app", kind="live",
+         pitch="My notes as an agentic platform.", tags=["OKF bundle", "MCP tools", "Claude Managed Agents"]),
+    dict(slug="thesisflow", name="ThesisFlow-AI", url="https://thesisflow-ai.vercel.app/", link="thesisflow-ai.vercel.app", kind="live",
+         pitch="Research workspace for literature, writing and teams.", tags=["cited AI chat", "literature discovery", "team planning"]),
+    dict(slug="quantumpdf", name="QuantumPDF", url="https://github.com/Kedhareswer/QuantumPDF_ChatApp_VectorDB",
+         link="github.com/Kedhareswer/QuantumPDF…", kind="repo", pitch="Chat with documents, with hybrid search and citations.",
+         tags=["TypeScript", "RAG", "vector DB", "hybrid search"], metric=("19+", "LLM providers")),
+    dict(slug="chess", name="LLM Agentic Chess", url="https://llm-chess-agentic.vercel.app/", link="llm-chess-agentic.vercel.app",
+         kind="live", pitch="LLMs play each other in validated chess matches.", tags=["LLM agents", "move validation", "ELO ratings"]),
+    dict(slug="portfolio", name="kedhar.pages.dev", url="https://kedhar.pages.dev", link="kedhar.pages.dev", kind="live",
+         pitch="Work reel, case studies and a chatbot that answers as me.", tags=["portfolio", "case studies", "chatbot"]),
+]
+
+CARD_CSS = (f".chip{{animation:chip .45s {EASE} both}}@keyframes chip{{from{{opacity:0;transform:translateY(8px)}}}}"
+            ".dot{animation:pulse 2.4s ease-in-out infinite}@keyframes pulse{50%{opacity:.25}}")
+
+
+def wrap(text, width):
+    lines, line = [], ""
+    for word in text.split():
+        if line and len(line) + 1 + len(word) > width:
+            lines.append(line)
+            line = word
+        else:
+            line = f"{line} {word}".strip()
+    return lines + [line]
+
+
+def project_card(t, i, p, narrow=False):
+    """One project as a card: number and status, name, pitch, tags as chips, a headline number, the link."""
+    ink, accent = t["ink"], t["accent"]
+    W, m = (440, 24) if narrow else (1200, 48)
+    head = f"PROJECT {i + 1:02d} / {len(PROJECTS):02d}"
+    body = [f'<text x="{m}" y="44" font-size="13" fill="{ink}" fill-opacity=".6">{head}</text>',
+            f'<circle class="dot" cx="{W - m - 4}" cy="39.5" r="4" fill="{accent if p["kind"] == "live" else ink}"/>',
+            f'<text x="{W - m - 16}" y="44" text-anchor="end" font-size="13" fill="{ink}" fill-opacity=".6">{p["kind"].upper()}</text>',
+            f'<line x1="{m}" y1="58" x2="{W - m}" y2="58" stroke="{t["rule"]}" stroke-opacity=".2"/>']
+    y = 102 if not narrow else 96
+    body.append(f'<text x="{m}" y="{y}" font-size="{26 if narrow else 34}" font-weight="700" fill="{ink}">{esc(p["name"])}</text>')
+    for k, line in enumerate(wrap(p["pitch"], 46 if narrow else 120)):
+        y += 30 if k == 0 else 22
+        body.append(f'<text x="{m}" y="{y}" font-size="{14 if narrow else 16}" fill="{ink}" fill-opacity=".75">{esc(line)}</text>')
+    x, y, delay = m, y + 16, .1
+    right = W - m if narrow else 820
+    for k, tag in enumerate(p["tags"]):
+        w = len(tag) * 8.4 + 16
+        if x + w > right:
+            x, y = m, y + 36
+        body.append(f'<g class="chip" style="animation-delay:{delay:.2f}s"><rect x="{x}" y="{y}" width="{w:.0f}" height="28" rx="5" '
+                    f'fill="{t["chips"][(k + i) % 6]}"/><text x="{x + 8}" y="{y + 19}" font-size="14" fill="{ink}">{esc(tag)}</text></g>')
+        x, delay = x + w + 6, delay + .08
+    y += 28
+    if narrow:
+        if p.get("metric"):
+            v, label = p["metric"]
+            y += 44
+            body.append(f'<text x="{m}" y="{y}" font-size="26" font-weight="700" fill="{accent}">{esc(v)}'
+                        f'<tspan font-size="12" font-weight="400" letter-spacing="1" fill="{ink}" fill-opacity=".6" dx="10">{esc(label.upper())}</tspan></text>')
+        y += 36
+        body.append(f'<text x="{m}" y="{y}" font-size="13" fill="{ink}" fill-opacity=".6">{esc(p["link"])} ↗</text>')
+        H = y + 28
+    else:
+        H = max(y + 34, 214)
+        if p.get("metric"):
+            v, label = p["metric"]
+            body += [f'<text x="{W - m}" y="112" text-anchor="end" font-size="44" font-weight="700" fill="{accent}">{esc(v)}</text>',
+                     f'<text x="{W - m}" y="136" text-anchor="end" font-size="12" letter-spacing="1" fill="{ink}" fill-opacity=".6">{esc(label.upper())}</text>']
+        body.append(f'<text x="{W - m}" y="{H - 30}" text-anchor="end" font-size="13" fill="{ink}" fill-opacity=".6">{esc(p["link"])} ↗</text>')
+    desc = f'{p["name"]}: {p["pitch"]} ' + (f'{p["metric"][0]} {p["metric"][1]}. ' if p.get("metric") else "") + ", ".join(p["tags"]) + "."
+    return svg(W, round(H), p["name"], desc, CARD_CSS, f'<rect width="{W}" height="{round(H)}" rx="6" fill="{t["paper"]}"/>' + "".join(body))
+
+
+def write_projects():
+    for i, p in enumerate(PROJECTS):
+        write(f"project-{p['slug']}", project_card, i, p)
+        write(f"project-{p['slug']}-narrow", lambda t, i, p: project_card(t, i, p, narrow=True), i, p)
+
+
 # ---------------------------------------------------------------- training log (daily Action)
 
 def api(url, token, data=None):
@@ -354,4 +439,5 @@ if __name__ == "__main__":
     else:
         write("hero", hero)
         write("hero-narrow", hero_narrow)
+        write_projects()
     print("done")
