@@ -5,7 +5,7 @@
 
 Everything is 846 wide, the width of GitHub's README column, so one dot of the dot screen is one pixel.
 Phones get their own images (the -phone files), 308 wide, with less in them and text at a readable size.
-The vessels run from image to image: align="top" in the README removes the gaps GitHub would leave between rows."""
+Two drips run from image to image: align="top" in the README removes the gaps GitHub would leave between rows."""
 import base64, io, json, math, random
 import re
 from pathlib import Path
@@ -23,8 +23,6 @@ OUT = ROOT / "assets" / "blood"
 SRC = FONTS = OUT / "src"
 W, M = 846, 28
 GROUND, GHOST, RED, HOT, BONE, DIM, RULE = "#0a0a0a", "#1c1a19", "#dc1f3a", "#ff4258", "#e3e1dd", "#a2a2a2", "#333130"
-T = 431  # where the artery leaves the portrait and runs down the page
-EASE = "cubic-bezier(.22,1,.36,1)"
 esc = lambda s: s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 f1 = lambda v: f"{v:.1f}".rstrip("0").rstrip(".")
 
@@ -120,23 +118,15 @@ def vessels(nodes, parent, cap=4.2, tip=.55, power=2.35, start=0., speed=170., s
 VCSS = ".v{stroke-dasharray:1 2;animation:grow .4s linear both}@keyframes grow{0%{stroke-dashoffset:1;opacity:0}4%{opacity:1}100%{stroke-dashoffset:0;opacity:1}}"
 
 
-def twig(rng, x, y, ang, length, w, step=7):
-    pts = [(x, y)]
-    for _ in range(max(1, int(length / step))): ang += rng.uniform(-.42, .42); x += step * math.cos(ang); y += step * math.sin(ang); pts.append((x, y))
-    return f'<path d="{smooth(pts)}" stroke-width="{w:.2f}"/>', pts, ang
-
-
-def sight(x, y, r=11):
-    t = "".join(f'M{f1(x + (r * .64) * a)} {f1(y + (r * .64) * b)}L{f1(x + (r * 1.45) * a)} {f1(y + (r * 1.45) * b)}' for a, b in ((1, 0), (0, 1), (-1, 0), (0, -1)))
-    ring = f'M{f1(x - r)} {f1(y)}a{r} {r} 0 1 0 {2 * r} 0a{r} {r} 0 1 0 {-2 * r} 0'
-    return "".join(f'<path d="{ring}{t}" fill="none" stroke="{c}" stroke-width="{w}"/>' for c, w in ((GROUND, 6 if r > 8 else 4), (RED, 2.2 if r > 8 else 1.6))) + f'<circle cx="{f1(x)}" cy="{f1(y)}" r="{3.6 if r > 8 else 2.4}" fill="{HOT}"/>'
-
-
 # ---------------------------------------------------------------- hero
 HEAD_X = 362   # the head's middle in the photo
-# scale: photo pixels to page pixels; top: where the photo's row 282 lands; heart: where the vessels start; k: everything about the vessels, against the wide image
-WIDE = Box(w=W, m=M, h=590, scale=.57, top=142, heart=(T, 512), out=T, k=1, points=520, beats=9)
-PHONE = Box(w=308, m=14, h=474, scale=.36, top=60, heart=(157, 294), out=262, k=.62, points=300, beats=6)
+# scale: photo pixels to page pixels; top: where the photo's row 282 lands; k: size against the wide image
+# runs: blood off the letters (x, lowest point, width). long: the same, in page coordinates, drawn over the photo;
+# on the wide page these run on through the project images, just inside the second and third columns.
+WIDE = Box(w=W, m=M, h=590, scale=.57, top=142, k=1, points=620,
+           runs=[(62, 338, 11), (118, 318, 7), (186, 352, 9), (646, 344, 9), (712, 372, 12), (790, 324, 8)], long=[(291, 1182, 15), (573, 1196, 15)])
+PHONE = Box(w=308, m=14, h=474, scale=.36, top=60, k=.45, points=300,
+            runs=[(27, 306, 6.5), (47, 128, 4), (73, 160, 5), (233, 146, 4.5), (285, 134, 4.5)], long=[(259, 452, 7.5)])
 PX0, PY0, PX1, PY1 = 104, 282, 672, 1068
 
 
@@ -180,82 +170,70 @@ def glyphs(text, size):
     return out, bp.bounds
 
 
+def drip(x, y0, y1, w, k=1, flare=2.6):
+    """A run of blood: wide where it leaves the letter, thin on the way, a drop at the end."""
+    a = w / 2; n = a * .62; R = a * 1.15; p = lambda *v: " ".join(f1(c) for c in v)
+    return (f'M{p(x - a * flare, y0)}C{p(x - a, y0, x - a, y0 + 10 * k, x - a, y0 + 22 * k, x - n, y0 + 50 * k, x - n, y1 - 46 * k, x - n, y1 - 34 * k, x - n, y1 - 24 * k, x - R, y1 - 16 * k, x - R, y1 - R)}'
+            f'A{p(R, R)} 0 0 0 {p(x + R, y1 - R)}C{p(x + R, y1 - 16 * k, x + n, y1 - 24 * k, x + n, y1 - 34 * k, x + n, y1 - 46 * k, x + n, y0 + 50 * k, x + a, y0 + 22 * k, x + a, y0 + 10 * k, x + a, y0, x + a * flare, y0)}Z')
+
+
+# The long drips are one picture cut up by the images, so every image moves them on the same clock.
+RUN = 3.6
+def long_css(l, y0):
+    return "".join(f".d{n}{{animation:d{n} {RUN if l is WIDE else 2.6}s cubic-bezier(.45,.05,.35,1) {2.3 + n * .35:.2f}s both}}@keyframes d{n}{{from{{transform:translateY({y0 - y1 - 4:.0f}px)}}}}"
+                   f".b{n}{{animation:b{n} 7s cubic-bezier(.5,.1,.6,1) {7.5 + n * 2.6:.1f}s infinite both}}@keyframes b{n}{{0%{{transform:translateY(0);opacity:0}}4%{{opacity:1}}52%{{opacity:1}}58%,100%{{transform:translateY({y1 - y0 - 16 * l.k:.0f}px);opacity:0}}}}"
+                   for n, (x, y1, w) in enumerate(l.long))
+
+
+def long_drips(l, y0):
+    return "".join(f'<path class="d{n}" d="{drip(x, y0, y1, w, l.k, 1)}" fill="{RED}"/><ellipse class="b{n} pulse" cx="{x}" cy="{y0:.1f}" rx="{w * .5:.1f}" ry="{w * 1.15:.1f}" fill="{RED}"/>' for n, (x, y1, w) in enumerate(l.long))
+
+
+def letters(l):
+    _, b = glyphs("KEDHAR", 100); gl, b = glyphs("KEDHAR", 100 * (l.w - 2 * l.m) / (b[2] - b[0])); return "".join(gl), b
+
+
+def bottom(l):
+    b = letters(l)[1]; return l.m + b[3] - b[1] - 6 * l.k   # drips start inside the letters
+
+
 def hero(l=WIDE):
-    W, M, HERO_H, wide = l.w, l.m, l.h, l is WIDE
-    cell = 2 if wide else 1; im, al, head = portrait(l.scale * 2 / cell); ph, pw = al.shape   # phones: dots twice as tight
+    W, M, H, wide = l.w, l.m, l.h, l is WIDE
+    cell = 2 if wide else 1; im, al, _ = portrait(l.scale * 2 / cell); ph, pw = al.shape   # phones: dots twice as tight
     px, py = round(W / 2 - (HEAD_X - PX0) * l.scale), l.top
-    base = Image.fromarray((head * 255).astype("uint8")); grown = np.asarray(base.filter(ImageFilter.MaxFilter(5 if wide else 7))) > 0
-    body = al
-    def cellof(p): return int((p[1] - py) / cell), int((p[0] - px) / cell)
-    def at(mask, p):
-        j, i = cellof(p); return 0 <= j < ph and 0 <= i < pw and mask[j, i]
-    blocked = lambda p: at(grown, p) or p[0] < 14 * l.k or p[0] > W - 14 * l.k or p[1] < 10 or (p[1] > HERO_H - 8 or (p[0] < 262 and p[1] > 318) or (p[0] > 640 and p[1] > 318) if wide else p[1] > 342)
-    rng = random.Random(11); pts = []
-    dist = {}
-    hx, hy = W / 2, py + 228 * l.scale
-    side = 120 if wide else 12
-    while len(pts) < l.points:
-        p = (rng.uniform(side, W - side), rng.uniform(40 if wide else 20, HERO_H - 30))
-        if blocked(p): continue
-        e = math.hypot((p[0] - hx) / 1.12, p[1] - hy); on = at(body, p)
-        keep = .5 if on else math.exp(-max(0, e - 225 * l.scale) / (62 * l.k))
-        if rng.random() < keep: pts.append(p)
-    nodes, parent = colonize(l.heart, pts, blocked, 5 * l.k, 9 * l.k, 70 * l.k)
-    veins, far, r = vessels(nodes, parent, cap=4.4 * l.k, tip=.55 if wide else .42, start=1.4, speed=180 * l.k)
-    # the artery out of the heart, down the page
-    (hx, hy), o = l.heart, l.out
-    down = ([(o, hy), (o - 5, hy + 22), (o + 4, hy + 46), (o, HERO_H - 12), (o, HERO_H + 6)] if wide else
-            [(hx, hy), (hx + 4, hy + 22), (hx + 26, hy + 44), (hx + 72, hy + 52), (o - 8, hy + 66), (o, hy + 88), (o + 3, hy + 124), (o - 2, HERO_H - 14), (o, HERO_H), (o, HERO_H + 6)])
-    art = "".join(f'<path class="v" pathLength="1" d="{smooth(down)}" stroke="{c}" stroke-width="{w}" fill="none" style="animation-delay:1.2s;animation-duration:.4s"/>' for c, w in ((GROUND, 11 * l.k), (RED, 7.6 * l.k)))
-    # name
-    _, b = glyphs("KEDHAR", 100); size = 100 * (W - 2 * M) / (b[2] - b[0]); gl, b = glyphs("KEDHAR", size); cap = b[3] - b[1]
-    ty = M - b[1]; tx = M - b[0]; d = "".join(gl)
+    d, b = letters(l); cap = b[3] - b[1]; at = f'translate({M - b[0]:.1f} {M - b[1]:.1f})'; y0 = bottom(l)
+    # vessels cut out of the letters
+    rng = random.Random(8); pts = [(rng.uniform(M - 8 * l.k, W - M + 8 * l.k), rng.uniform(M - 6 * l.k, M + cap + 4 * l.k)) for _ in range(l.points)]
+    nodes, parent = colonize((W / 2, M + cap + 8 * l.k), pts, lambda p: False, 5 * l.k ** .8, 9 * l.k ** .8, 70 * l.k ** .5)
+    veins, _, _ = vessels(nodes, parent, cap=4.6 * l.k ** .8, tip=.6 if wide else .38, start=1.5, speed=300 * l.k)
+    veins = re.sub(r'<path[^>]*stroke="' + GROUND + r'"[^>]*/>', "", veins).replace(RED, GROUND).replace(' stroke-opacity=".72"', "")
     wave = "M0 0" + "".join(f"Q{x + 26} {-9 if k % 2 else 9} {x + 52} 0" for k, x in enumerate(range(0, W, 52))) + f"V{cap + 60:.0f}H0Z"
-    name = (f'<defs><filter id="ink" x="-2%" y="-4%" width="104%" height="108%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency=".045 .08" numOctaves="3" seed="4"/><feDisplacementMap in="SourceGraphic" scale="{5 if wide else 2.6}" xChannelSelector="R" yChannelSelector="G"/></filter>'
-            f'<filter id="ink2" x="-6%" y="-20%" width="112%" height="140%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency=".07 .16" numOctaves="2" seed="9"/><feDisplacementMap in="SourceGraphic" scale="4" xChannelSelector="R" yChannelSelector="G"/></filter>'
+    glow = lambda x, y, r, o: f'<ellipse cx="{W * x:.0f}" cy="{H * y:.0f}" rx="{r[0] * (l.k if wide else .62):.0f}" ry="{r[1] * (l.k if wide else .62):.0f}" fill="url(#st)" opacity="{o}"/>'
+    defs = (f'<defs><filter id="ink" x="-2%" y="-4%" width="104%" height="108%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency=".045 .08" numOctaves="3" seed="4"/><feDisplacementMap in="SourceGraphic" scale="{5 if wide else 2.6}" xChannelSelector="R" yChannelSelector="G"/></filter>'
             f'<radialGradient id="st"><stop stop-color="#6e0a1c" stop-opacity=".3"/><stop offset="1" stop-color="#6e0a1c" stop-opacity="0"/></radialGradient>'
-            f'<clipPath id="lv"><path class="lv" d="{wave}" transform="translate(0 {M - 14})"/></clipPath></defs>'
-            f'<ellipse cx="{W * .07:.0f}" cy="{HERO_H * .68:.0f}" rx="{240 * l.k:.0f}" ry="{190 * l.k:.0f}" fill="url(#st)"/><ellipse cx="{W * .95:.0f}" cy="{HERO_H * .56:.0f}" rx="{200 * l.k:.0f}" ry="{200 * l.k:.0f}" fill="url(#st)" opacity=".7"/>'
-            f'<g filter="url(#ink)"><path class="gh" transform="translate({tx:.1f} {ty:.1f})" d="{d}" fill="{GHOST}"/></g>'
-            f'<g clip-path="url(#lv)"><g filter="url(#ink)"><path transform="translate({tx:.1f} {ty:.1f})" d="{d}" fill="{RED}"/></g></g>')
-    # callouts: what I build, each on a vessel's end
-    labels = ["LLM apps", "RAG pipelines", "Computer vision", "Full-stack"] if wide else []   # phones have no room for them
-    lx, ys, cs, used = 676, [352, 396, 440, 484], "", []
-    kids = set(parent); tips = [i for i in range(len(nodes)) if i not in kids and 580 < nodes[i][0] < 652]
-    for k, (s, y) in enumerate(zip(labels, ys)):
-        ok = [i for i in tips if all(np.linalg.norm(nodes[i] - nodes[j]) > 34 for j in used)] or tips
-        i = min(ok, key=lambda i: abs(nodes[i][1] - y) + .25 * abs(nodes[i][0] - 600)); used.append(i); x, yy = nodes[i]
-        run = min(abs(y - yy), lx - 8 - x - 12); bend = x + max(0, run)
-        p = f"M{f1(x)} {f1(yy)}L{f1(bend)} {y}H{lx - 8}"
-        cs += (f'<g class="co" style="animation-delay:{4.2 + k * .16:.2f}s"><path d="{p}" fill="none" stroke="{GROUND}" stroke-width="5"/><path d="{p}" fill="none" stroke="{BONE}" stroke-width="1.5"/>'
-               f'<circle cx="{f1(x)}" cy="{f1(yy)}" r="7" fill="{GROUND}"/><circle cx="{f1(x)}" cy="{f1(yy)}" r="4" fill="{BONE}"/><text x="{lx}" y="{y + 5}" font-size="15" fill="{BONE}">{s}</text></g>')
-    # lede
-    lede = ["AI engineer and full-stack", "developer in India.", None, "authors on 21st.dev.", "I build agents that ship."]
-    if not wide: lede = ["AI engineer and full-stack", "developer in India.", None, "on 21st.dev. I build agents", "that ship."]
-    of = "of 1,186" if wide else "of 1,186 authors"
-    fs = 15 if wide else 13; ly = 402 if wide else 374; body_t = ""
+            f'<clipPath id="lv"><path class="lv" d="{wave}" transform="translate(0 {M - 14})"/></clipPath><clipPath id="kc"><path transform="{at}" d="{d}"/></clipPath>'
+            f'<clipPath id="dr"><path d="M0 {y0:.1f}H{W}V{H}H0Z"/></clipPath></defs>')
+    name = (f'<g filter="url(#ink)"><path transform="{at}" d="{d}" fill="{GHOST}"/></g>'
+            f'<g clip-path="url(#lv)"><g filter="url(#ink)"><path transform="{at}" d="{d}" fill="{RED}"/></g><g clip-path="url(#kc)">{veins}</g></g>')
+    runs = "".join(f'<path class="s" d="{drip(x, y0, y1, w, l.k)}" fill="{RED}" style="--l:{y0 - y1 - 4:.0f}px;animation-delay:{2.2 + (n * 7 % 5) * .22:.2f}s;animation-duration:{1.1 + (y1 - y0) / 130:.2f}s"/>' for n, (x, y1, w) in enumerate(l.runs))
+    # words
+    lede = (["AI engineer and full-stack", "developer in India.", None, "authors on 21st.dev.", "I build agents that ship."] if wide else
+            ["AI engineer and full-stack", "developer in India.", None, "on 21st.dev. I build agents", "that ship."])
+    skills = ["LLM apps", "RAG pipelines", "Computer vision", "Full-stack"] if wide else []   # phones have no room for them
+    of = "of 1,186" if wide else "of 1,186 authors"; fs, ly, lh = (15, 402, 25) if wide else (13, 374, 21); q = fs / 15; words = ""
     for k, s in enumerate(lede):
-        y = ly + k * (25 if wide else 21)
-        if s is None:
-            body_t += f'<rect x="{M}" y="{y - 16 * fs / 15:.1f}" width="{98 * fs / 15:.0f}" height="{22 * fs / 15:.0f}" rx="2" fill="{RED}" filter="url(#ink2)"/><text x="{M + 7 * fs / 15:.1f}" y="{y}" font-size="{fs}" fill="{GROUND}" stroke="{GROUND}" stroke-width=".5">RANKED #1</text><text x="{M + 107 * fs / 15:.1f}" y="{y}" font-size="{fs}" fill="{BONE}">{of}</text>'
-        else: body_t += f'<text x="{M}" y="{y}" font-size="{fs}" fill="{BONE}">{s}</text>'
-    # a heartbeat that keeps travelling once everything has grown
-    chain = lambda i: (chain(parent[i]) if parent[i] >= 0 else []) + [i]
-    ends = sorted((i for i in range(len(nodes)) if i not in kids), key=lambda i: -far[i]); pick = []
-    for i in ends:
-        if all(np.linalg.norm(nodes[i] - nodes[j]) > 90 * l.k for j in pick): pick.append(i)
-        if len(pick) == l.beats: break
-    beat = "".join(f'<path class="pulse" pathLength="1" d="{smooth([nodes[k] for k in chain(i)][::2] + [nodes[i]])}" style="animation-delay:{5 + (k % 3) * .12:.2f}s"/>' for k, i in enumerate(pick))
-    beat += f'<path class="pulse" pathLength="1" d="{smooth(down)}" style="animation-delay:5s"/>'
-    css = (VCSS + f".lv{{animation:lv 1.9s cubic-bezier(.45,.05,.3,1) .6s both}}@keyframes lv{{from{{transform:translateY({cap + M + 30:.0f}px)}}}}"
-           f".po{{animation:po .5s ease-out .1s both}}@keyframes po{{from{{opacity:0}}}}.co{{animation:po .5s ease-out both}}.le{{animation:po .6s ease-out .9s both}}"
-           f".pulse{{fill:none;stroke:{HOT};stroke-width:{2.4 * l.k:.1f};stroke-linecap:round;stroke-dasharray:.05 2;stroke-dashoffset:.06;animation:pulse 3.6s cubic-bezier(.3,.1,.5,1) infinite both}}"
-           "@keyframes pulse{0%{stroke-dashoffset:.06;opacity:0}6%{opacity:1}48%{opacity:.9}62%{opacity:0}72%,100%{stroke-dashoffset:-1.02;opacity:0}}")
+        y = ly + k * lh
+        if s: words += f'<text x="{M}" y="{y}" font-size="{fs}" fill="{BONE}">{s}</text>'
+        else: words += (f'<rect x="{M}" y="{y - 16 * q:.1f}" width="{98 * q:.0f}" height="{22 * q:.0f}" rx="2" fill="{RED}"/><text x="{M + 7 * q:.1f}" y="{y}" font-size="{fs}" fill="{GROUND}" stroke="{GROUND}" stroke-width=".5">RANKED #1</text>'
+                        f'<text x="{M + 107 * q:.1f}" y="{y}" font-size="{fs}" fill="{BONE}">{of}</text>')
+    words += "".join(f'<text x="{W - M}" y="{ly + k * lh}" font-size="{fs}" text-anchor="end" fill="{BONE}">{s}</text>' for k, s in enumerate(skills))
+    css = (VCSS + long_css(l, y0) + f".lv{{animation:lv 1.9s cubic-bezier(.45,.05,.3,1) .4s both}}@keyframes lv{{from{{transform:translateY({cap + M + 30:.0f}px)}}}}"
+           ".po{animation:po .5s ease-out .1s both}@keyframes po{from{opacity:0}}.le{animation:po .6s ease-out .7s both}"
+           ".s{animation:s 1.5s cubic-bezier(.3,.1,.25,1) both}@keyframes s{from{transform:translateY(var(--l))}}")
     pic = f'<image class="po" x="{px}" y="{py}" width="{pw * cell}" height="{ph * cell}" href="{png(im)}"/>'
-    txt = "".join(labels) + "".join(s or "RANKED #1 " + of for s in lede)
-    print("hero: nodes", len(nodes), "name", round(cap), "tall, portrait", px, py, pw * cell, ph * cell)
-    return svg(W, HERO_H, "Kedhar. AI engineer and full-stack developer in India, ranked #1 of 1,186 authors on 21st.dev. I build LLM apps, RAG pipelines, computer vision and full-stack agents that ship.",
-               css, name + pic + art + veins + beat + f'<g class="le">{body_t}</g>' + cs, txt)
+    return svg(W, H, "Kedhar. AI engineer and full-stack developer in India, ranked #1 of 1,186 authors on 21st.dev. I build LLM apps, RAG pipelines, computer vision and full-stack agents that ship.",
+               css, defs + glow(.07, .68, (240, 190), 1) + glow(.95, .56, (200, 200), .7) + f'<g clip-path="url(#dr)">{runs}</g>' + name + pic + f'<g clip-path="url(#dr)">{long_drips(l, y0)}</g><g class="le">{words}</g>',
+               "".join(skills) + "".join(s or "RANKED #1 " + of for s in lede))
 
 
 # ---------------------------------------------------------------- projects
@@ -265,9 +243,9 @@ CARDS = [dict(slug="21st", name="21st.dev catalog", url="https://21st.dev/@kedha
          dict(slug="thesisflow", name="ThesisFlow-AI", url="https://thesisflow-ai.vercel.app/", text=["Cited AI chat, literature", "search and team planning."]),
          dict(slug="brain", name="Blood Brain", url="https://kedhar-brain.pages.dev", text=["My second brain, rewritten", "in Blood. Ask it anything."]),
          dict(slug="quantumpdf", name="QuantumPDF", url="https://github.com/Kedhareswer/QuantumPDF_ChatApp_VectorDB", text=["Chat with your documents,", "with hybrid search."])]
-# bus: how far down the vessel crosses the row; foot: where the objects stand; feed/thru: where it comes in, and where it leaves the first row
-ROW = Box(cw=282, h=330, bus=22, obj=176, wmax=214, foot=236, feed=T, thru=274, k=1)
-ROWP = Box(cw=308 / 3, h=152, bus=13, obj=74, wmax=84, foot=106, feed=262, thru=100, k=.5)
+# foot: where the objects stand; look: how big each one looks (see even)
+ROW = Box(cw=282, h=330, foot=236, look=140)
+ROWP = Box(cw=308 / 3, h=152, foot=106, look=60)
 SHORT = {"21st": ["21st.dev", "catalog"], "agentdesk": ["Agent", "Desk"], "chess": ["LLM", "Chess"],
          "thesisflow": ["ThesisFlow", "AI"], "brain": ["Blood", "Brain"], "quantumpdf": ["Quantum", "PDF"]}
 PERIOD = 15
@@ -276,14 +254,12 @@ PERIOD = 15
 class Pic:
     """A printed object at its size on the page. Phone screens are sharp, so there fine=2 packs the dots twice as tight."""
     def __init__(self, im, fine=1): self.im, self.fine, self.width, self.height = im, fine, im.width // fine, im.height // fine
-    def across(self, y): return np.flatnonzero(np.asarray(self.im.getchannel("A"))[y * self.fine] > 0) / self.fine
     def tag(self, x="", y="", colors=24, more=""): return f'<image{more} x="{x}" y="{y}" width="{self.width}" height="{self.height}" href="{png(self.im, colors)}"/>'
 
 
 def thing(slug, hmax, wmax=214, fine=1):
     if slug == "brain":
         im = Image.open(SRC / "brain.png").convert("RGBA"); im = im.crop(im.getbbox()); lift = lambda v: round(255 * (v / 255) ** .68)
-        if fine == 1: return Pic(Image.merge("LA", (im.convert("L").point(lift), im.getchannel("A"))))
         k = min(hmax / im.height, wmax / im.width) * fine / 2; size = (round(im.width * k), round(im.height * k)); s = im.resize(size, Image.BOX)
         return Pic(screen(np.asarray(s.convert("L").point(lift), float) / 255 * 1.25, (np.asarray(s.getchannel("A")) > 120).astype(float), 7), fine)
     im = Image.open(ROOT / "assets" / "cards" / f"obj-{slug}.png").convert("RGBA"); im = im.crop(im.getchannel("A").point(lambda v: 255 * (v > 90)).getbbox())
@@ -294,51 +270,25 @@ def thing(slug, hmax, wmax=214, fine=1):
     return Pic(screen(v, a.astype(float), 7), fine)
 
 
-def row(r, l):
-    """The whole row's vessels, drawn once; every card shows its own third."""
-    rng = random.Random(21 + r); k = l.k; feed = l.feed if r == 0 else l.thru; tw = ""; ends = []; paths = []
-    mids = [l.cw * (c + .5) for c in range(3)]; right = l.cw * 3
-    for c in range(3):
-        im = l.items[r * 3 + c]; top = l.foot - im.height; dy = int(min(26 * k, im.height * .16)); xs = im.across(dy)
-        ends.append((mids[c] - im.width / 2 + (float(xs.min() + xs.max()) / 2 if len(xs) else im.width / 2), top + dy))   # the middle of the object where the vessel meets it
-    wob = lambda x: l.bus + 3.5 * k * math.sin(x / (31 * k) + r)
-    for ex, ey in ends:
-        sgn = 1 if ex > feed else -1; pts = [(feed, -6), (feed, 2)]
-        if abs(ex - feed) > 24 * k:
-            pts += [(float(x), wob(x)) for x in np.arange(feed + sgn * 14 * k, ex - sgn * 40 * k, sgn * 20 * k)] + [(ex - sgn * 14 * k, l.bus + 11 * k)]
-        pts += [(ex - sgn * k, max(l.bus + 26 * k, ey - 14 * k)), (ex, ey)]; paths.append(pts)
-    base = [(p, 4.2 * k ** .7) for p in paths]; t0 = l.thru; H = l.h
-    if r == 0:
-        base.append(([(feed, 2), (feed - 16 * k, wob(feed - 16 * k))] + [(float(x), wob(x)) for x in np.arange(feed - 36 * k, t0 + 12 * k, -20 * k)]
-                     + [(t0 + 2 * k, l.bus + 12 * k), (t0 - 2 * k, H * .21), (t0 + 2 * k, H * .42), (t0 - 3 * k, H * .64), (t0 + k, H * .85), (t0, H), (t0, H + 6)], 6 * k ** .7))
-    for x in np.arange(min(feed, mids[0]) + 30 * k, max(feed, mids[2]) - 20 * k, 33 * k):
-        if abs(x - feed) < 26 * k or min(abs(x - m) for m in mids) < 30 * k: continue
-        up = rng.random() < .35; a = (-1 if up else 1) * rng.uniform(.6, 1.5)
-        t, tp, ang = twig(rng, float(x), wob(x), a, k * (16 if up else rng.uniform(26, 54)), 1.5 * k ** .5, 7 * k); tw += t
-        tw += twig(rng, *tp[len(tp) // 2], ang + rng.choice((-.9, .9)), k * rng.uniform(12, 24), .9 * k ** .5, 7 * k)[0]
-    if r == 0:
-        for y in np.arange(60 * k, H - 14, 26 * k):
-            s = rng.choice((-1, 1)); tw += twig(rng, t0 - 1, float(y), (0 if s > 0 else math.pi) + rng.uniform(-.2, .8) * s, k * rng.uniform(14, 26), 1.3 * k ** .5, 7 * k)[0]
-    at = 1.6 if r == 0 else .7
-    g = (f'<g fill="none" stroke="{RED}" stroke-linecap="round" stroke-linejoin="round"><g class="tw" style="animation-delay:{at + .7:.1f}s">{tw}</g>'
-         + "".join(f'<path class="v" pathLength="1" d="{smooth(p)}" stroke-width="{w:.1f}" style="animation-delay:{at:.2f}s;animation-duration:1.1s"/>' for p, w in base) + "</g>")
-    return g, paths, ends
+def even(slug, look, fine=1):
+    """An object scaled to look as big as the others: halfway between its longest side and the area it fills.
+    At equal heights the wide ones (book, brain) looked far bigger than the thin ones."""
+    first = thing(slug, 176, 999); a = np.asarray(first.im.getchannel("A")) > 90
+    return thing(slug, round(first.height * look / math.sqrt(math.sqrt(a.sum()) * max(first.width, first.height))), 999, fine)
 
 
 def project(i, l=ROW):
-    r, c = divmod(i, 3); p = CARDS[i]; k = l.k; g, paths, ends = row(r, l); x0 = c * l.cw; cx = x0 + l.cw / 2; im = l.items[i]
-    at = 4.4 + i * 2.1
-    pic = im.tag(round(cx - im.width / 2), l.foot - im.height)
+    r, c = divmod(i, 3); p = CARDS[i]; wide = l is ROW; x0 = c * l.cw; cx = x0 + l.cw / 2; im = l.items[i]; at = 4.4 + i * 2.1
     mid = lambda y, s, fs, f, cls="": f'<text{cls} x="{f1(cx)}" y="{y}" text-anchor="middle" font-size="{fs}" fill="{f}">{esc(s)}</text>'
-    title = [(l.foot + 30, p["name"], 17)] if l is ROW else [(l.foot + 16 + 15 * n, s, 13) for n, s in enumerate(SHORT[p["slug"]])]
+    title = [(l.foot + 30, p["name"], 17)] if wide else [(l.foot + 16 + 15 * n, s, 13) for n, s in enumerate(SHORT[p["slug"]])]
     names = "".join(mid(*t, BONE) for t in title) + "".join(mid(*t, HOT, ' class="hn"') for t in title)
-    more = "".join(mid(l.foot + 54 + n * 19, s, 13, DIM) for n, s in enumerate(p["text"])) if l is ROW else ""   # phones: the name says enough
-    beats = "".join(f'<path class="pulse" pathLength="1" d="{smooth(q)}" style="animation-delay:{3.3 + (r * 3 + n) * 2.1:.2f}s"/>' for n, q in enumerate(paths))
-    css = (VCSS + f".tw{{animation:tw .6s ease-out both}}@keyframes tw{{from{{opacity:0}}}}.ob{{animation:ob {PERIOD}s ease-in-out {at:.2f}s infinite both}}@keyframes ob{{0%{{opacity:.5}}4%,40%{{opacity:1}}58%,100%{{opacity:.5}}}}"
-           f".si{{transform-origin:{f1(ends[c][0])}px {f1(ends[c][1])}px;animation:si {PERIOD}s {EASE} {at:.2f}s infinite both}}@keyframes si{{0%{{transform:scale(1.9) rotate(60deg);opacity:0}}4%,40%{{transform:none;opacity:1}}50%,100%{{transform:none;opacity:0}}}}"
-           f".hn{{animation:hn {PERIOD}s ease-in-out {at:.2f}s infinite both}}@keyframes hn{{0%{{opacity:0}}4%,40%{{opacity:1}}58%,100%{{opacity:0}}}}"
-           f".pulse{{fill:none;stroke:{HOT};stroke-width:{2.6 * k ** .7:.1f};stroke-linecap:round;stroke-dasharray:.1 2;animation:pulse {PERIOD}s linear infinite both}}@keyframes pulse{{0%{{stroke-dashoffset:.11;opacity:0}}1%{{opacity:1}}7.5%{{stroke-dashoffset:-.9;opacity:1}}8.5%,100%{{stroke-dashoffset:-1.02;opacity:0}}}}")
-    body = f'<g class="ob">{pic}</g>{g}{beats}<g class="si">{sight(*ends[c], 11 if l is ROW else 7)}</g>{names}{more}'
+    more = "".join(mid(l.foot + 54 + n * 19, s, 13, DIM) for n, s in enumerate(p["text"])) if wide else ""   # phones: the name says enough
+    css = (f".ob{{animation:ob .7s ease-out {.5 + i * .12:.2f}s both}}@keyframes ob{{from{{opacity:0;transform:translateY(8px)}}}}"
+           f".hn{{animation:hn {PERIOD}s ease-in-out {at:.2f}s infinite both}}@keyframes hn{{0%{{opacity:0}}4%,14%{{opacity:1}}24%,100%{{opacity:0}}}}@media (prefers-reduced-motion:reduce){{.hn{{opacity:0}}}}")
+    blood = ""
+    if wide and c:   # this image's piece of the long drip that started in the name
+        y0 = bottom(WIDE); css += long_css(WIDE, y0); blood = f'<g transform="translate(0 {-WIDE.h - r * l.h})">{long_drips(WIDE, y0)}</g>'
+    body = f'{blood}<g class="ob">{im.tag(round(cx - im.width / 2), l.foot - im.height)}</g>{names}{more}'
     return svg(l.cw, l.h, f'{p["name"]}: {" ".join(p["text"])}', css, body, p["name"] + "".join(p["text"]) + "".join(SHORT[p["slug"]]), x0)
 
 
@@ -368,7 +318,6 @@ def trophies(s, phone=False):
                  f'<text x="{f1(cx)}" y="{base + (26 if phone else 34)}" text-anchor="middle" font-size="{19 if phone else 24}" fill="{HOT if hot else "#fff"}">{n}</text>'
                  + ("" if phone else f'<text x="{f1(cx)}" y="{base + 56}" text-anchor="middle" font-size="13" fill="{BONE}">{titles[k]}</text>')
                  + f'<text x="{f1(cx)}" y="{base + (42 if phone else 74)}" text-anchor="middle" font-size="{11 if phone else 12}" fill="{DIM}">{label}</text>'); txt += n + label + titles[k]
-        if hot: body += f'<g class="hb">{sight(cx, base - im.height * .62, 7 if phone else 10)}</g>'; css = f".hb{{transform-origin:{f1(cx)}px {f1(base - im.height * .62)}px;animation:hb 1.8s ease-in-out infinite}}@keyframes hb{{0%,40%,100%{{transform:none}}12%{{transform:scale(1.14)}}24%{{transform:scale(1.02)}}}}"
     return svg(W, H, "Trophies: " + ", ".join(f"{v[k]:,} {l}" for k, l, _, _ in TROPHIES), css, f"<defs>{defs}</defs>{body}", txt)
 
 
@@ -432,7 +381,7 @@ def daily(s):
 
 
 def everything(s):
-    ROW.items = [thing(c["slug"], ROW.obj, ROW.wmax) for c in CARDS]; ROWP.items = [thing(c["slug"], ROWP.obj, ROWP.wmax, 2) for c in CARDS]
+    ROW.items = [even(c["slug"], ROW.look) for c in CARDS]; ROWP.items = [even(c["slug"], ROWP.look, 2) for c in CARDS]
     save("hero", hero()); save("hero-phone", hero(PHONE)); daily(s)
     for i, c in enumerate(CARDS): save("project-" + c["slug"], project(i)); save(f'project-{c["slug"]}-phone', project(i, ROWP))
     for n, f in enumerate(FEET): save("foot-" + f[0], foot(n)); save(f"foot-{f[0]}-phone", foot(n, True))
@@ -446,5 +395,5 @@ def everything(s):
              img("calendar", "GitHub contributions over the last year. Each day is a block that fills with blood, fuller on busier days."),
              a(FEET[0][2], img("signature", "Kedhar, signed")),
              "".join(a(u, img("foot-" + k, l, pc(FCUT[n + 1] - FCUT[n]))) for n, (k, l, u) in enumerate(FEET))]
-    note = "<!-- drawn by scripts/blood.py: run python scripts/build.py instead of editing this file.\n     Each row must fill the column and have no spaces between its images, or the vessels break. -->\n"
+    note = "<!-- drawn by scripts/blood.py: run python scripts/build.py instead of editing this file.\n     Each row must fill the column and have no spaces between its images, or the drips break. -->\n"
     (ROOT / "README.md").write_text(note + '<p align="center">\n' + "<br>\n".join(rows) + "\n</p>\n", encoding="utf-8", newline="\n")
