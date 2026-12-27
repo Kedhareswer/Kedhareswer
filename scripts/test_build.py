@@ -22,8 +22,7 @@ from pathlib import Path
 import blood
 s = json.loads((Path(__file__).resolve().parent.parent / "assets" / "training.json").read_text(encoding="utf-8"))
 assert blood.years({"today": "2026-10-04", "joined": "2021-10-05"}) == 4 and blood.years({"today": "2026-10-05", "joined": "2021-10-05"}) == 5
-parts = blood.feet("2027")
-for t in [blood.trophies(s), blood.calendar(s), blood.calendar(s | {"levels": "0" * 371}), *(p[2] for p in parts)]:
-    ET.fromstring(t)
-assert sum(p[1] for p in parts) == blood.W  # the closing line fills the row
+for phone in (False, True):
+    for t in [blood.trophies(s, phone), blood.calendar(s, phone), blood.calendar(s | {"levels": "0" * 371}, phone), blood.signature("2027", phone), *(blood.foot(n, phone) for n in range(4))]:
+        ET.fromstring(t)
 print("ok blood")
