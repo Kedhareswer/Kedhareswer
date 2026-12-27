@@ -15,3 +15,15 @@ s = summarize({"today": "2026-10-31", "counts": {"2026-10-31": 12, "2026-10-30":
 assert s["first"] == "2025-10-26" and len(s["levels"]) == 371 and s["levels"].endswith("24")  # Sunday, 53 columns back
 assert set(s["levels"][:-2]) == {"0"} and s["year"] == 16 and (s["cur"], s["best"]) == (2, 2)
 print("ok summarize")
+
+import json
+import xml.etree.ElementTree as ET
+from pathlib import Path
+import blood
+s = json.loads((Path(__file__).resolve().parent.parent / "assets" / "training.json").read_text(encoding="utf-8"))
+assert blood.years({"today": "2026-10-04", "joined": "2021-10-05"}) == 4 and blood.years({"today": "2026-10-05", "joined": "2021-10-05"}) == 5
+parts = blood.feet("2027")
+for t in [blood.trophies(s), blood.calendar(s), blood.calendar(s | {"levels": "0" * 371}), *(p[2] for p in parts)]:
+    ET.fromstring(t)
+assert sum(p[1] for p in parts) == blood.W  # the closing line fills the row
+print("ok blood")

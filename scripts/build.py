@@ -1,13 +1,10 @@
-"""Build the animated SVGs behind the profile README ("Kedhar, tokenized").
+"""Fetches the numbers for the profile README and draws it (scripts/blood.py does the drawing).
 
-    python scripts/build.py            hero and project cards, wide and phone layouts (needs Pillow, run locally)
-    node scripts/shots.cjs             re-take the project screenshots used as card art (needs Playwright)
-    python scripts/build.py training   activity cards (stdlib only; needs GITHUB_TOKEN, run by the daily Action)
-    python scripts/build.py training --cached   redraw the activity cards from assets/training.json, no network
+    python scripts/build.py                     every image and README.md, from assets/training.json
+    python scripts/build.py training            fetch today's numbers, redraw the images that show them (needs GITHUB_TOKEN, run by the daily Action)
+    python scripts/build.py training --cached   the same from assets/training.json, no network
 
-Each asset is written as assets/<name>-dark.svg and assets/<name>-light.svg for <picture>.
-Animations only use "from" keyframes, so the static style is the final frame and
-prefers-reduced-motion just switches them off.
+Needs Pillow, numpy, fonttools and brotli. The drawing code further down belongs to the previous design.
 """
 import datetime as dt
 import functools
@@ -996,14 +993,9 @@ def write_readme_parts():
 
 
 def write_training(s):
-    # activity closes the frame; the trophies only carry its sides
-    write("training", lambda t, s: framed(t, training(t, s), 1200, bottom=True, left=True, right=True), s)
-    write("training-narrow", lambda t, s: framed(t, training(t, s, narrow=True), 440, bottom=True, left=True, right=True), s)
-    if "joined" in s:
-        # one shelf, smaller than the project cards
-        write("trophies", lambda t, s: framed(t, trophies(t, s, shelf=True), 1200, left=True, right=True), s)
-        write("trophies-narrow", lambda t, s: framed(t, trophies(t, s, narrow=True), 600, left=True, right=True), s)
-    (OUT / "training.json").write_text(json.dumps(s, indent=1) + "\n", encoding="utf-8")  # lets the cards be redrawn offline
+    import blood  # the current look; the drawing code above is the previous one, kept for going back
+    blood.daily(s)
+    (OUT / "training.json").write_text(json.dumps(s, indent=1) + "\n", encoding="utf-8")  # lets the images be redrawn offline
 
 
 if __name__ == "__main__":
@@ -1029,7 +1021,6 @@ if __name__ == "__main__":
     elif sys.argv[1:] == ["training", "--cached"]:
         write_training(json.loads((OUT / "training.json").read_text(encoding="utf-8")))
     else:
-        write("hero", lambda t: framed(t, hero(t), 1200, top=True, left=True, right=True))
-        write("hero-narrow", lambda t: framed(t, hero_narrow(t), 440, top=True, left=True, right=True))
-        write_readme_parts()
+        import blood
+        blood.everything(json.loads((OUT / "training.json").read_text(encoding="utf-8")))
     print("done")
