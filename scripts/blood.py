@@ -115,6 +115,28 @@ def vessels(nodes, parent, cap=4.2, tip=.55, power=2.35, start=0., speed=170., s
     return f'<g fill="none" stroke-linecap="round">{body}</g>', far, r
 
 
+# The opening, as on kedhar.pages.dev: vessels grow in the dark while a count runs to 100, then swell until they
+# are the name. GROW and SWELL are its two halves in seconds; everything else waits for OPEN.
+GROW, SWELL = 2.6, .85
+OPEN = .15 + GROW + SWELL
+LATE = OPEN - 2.1   # what the page did before it had an opening, moved back by this much
+
+
+def opening(l, y):
+    """The count that runs from 0 to 100 under the name while the vessels grow."""
+    unit = lambda c: glyphs(c, 100)[1]; size = 100 * 62 * (l.k if l is WIDE else .62) / (unit("0")[3] - unit("0")[1])
+    digit = {c: glyphs(c, size) for c in "0123456789"}; gap = size * .05; out = ""
+    for n in range(101):
+        x = l.m; one = ""
+        for c in str(n):
+            b = digit[c][1]; one += f'<use href="#n{c}" x="{f1(x - b[0])}"/>'; x += b[2] - b[0] + gap
+        at = .15 + GROW * n / 101; out += f'<g class="c{" last" if n == 100 else ""}" style="animation-delay:{at:.3f}s">{one}</g>'
+    defs = "".join(f'<path id="n{c}" d="{d[0][0]}"/>' for c, d in digit.items())
+    css = (f".c{{visibility:hidden;animation:c {GROW / 101:.4f}s step-end}}@keyframes c{{from,to{{visibility:visible}}}}"
+           f".last{{animation:last {SWELL + .15:.2f}s linear}}@keyframes last{{from,80%{{visibility:visible;opacity:1}}to{{visibility:visible;opacity:0}}}}")
+    return defs, css, f'<g fill="{BONE}" transform="translate(0 {y - digit["0"][1][1]:.1f})">{out}</g>'
+
+
 VCSS = ".v{stroke-dasharray:1 2;animation:grow .4s linear both}@keyframes grow{0%{stroke-dashoffset:1;opacity:0}4%{opacity:1}100%{stroke-dashoffset:0;opacity:1}}"
 
 
@@ -180,8 +202,8 @@ def drip(x, y0, y1, w, k=1, flare=2.6):
 # The long drips are one picture cut up by the images, so every image moves them on the same clock.
 RUN = 3.6
 def long_css(l, y0):
-    return "".join(f".d{n}{{animation:d{n} {RUN if l is WIDE else 2.6}s cubic-bezier(.45,.05,.35,1) {2.3 + n * .35:.2f}s both}}@keyframes d{n}{{from{{transform:translateY({y0 - y1 - 4:.0f}px)}}}}"
-                   f".b{n}{{animation:b{n} 7s cubic-bezier(.5,.1,.6,1) {7.5 + n * 2.6:.1f}s infinite both}}@keyframes b{n}{{0%{{transform:translateY(0);opacity:0}}4%{{opacity:1}}52%{{opacity:1}}58%,100%{{transform:translateY({y1 - y0 - 16 * l.k:.0f}px);opacity:0}}}}"
+    return "".join(f".d{n}{{animation:d{n} {RUN if l is WIDE else 2.6}s cubic-bezier(.45,.05,.35,1) {2.3 + LATE + n * .35:.2f}s both}}@keyframes d{n}{{from{{transform:translateY({y0 - y1 - 4:.0f}px)}}}}"
+                   f".b{n}{{animation:b{n} 7s cubic-bezier(.5,.1,.6,1) {7.5 + LATE + n * 2.6:.1f}s infinite both}}@keyframes b{n}{{0%{{transform:translateY(0);opacity:0}}4%{{opacity:1}}52%{{opacity:1}}58%,100%{{transform:translateY({y1 - y0 - 16 * l.k:.0f}px);opacity:0}}}}"
                    for n, (x, y1, w) in enumerate(l.long))
 
 
@@ -205,17 +227,22 @@ def hero(l=WIDE):
     # vessels cut out of the letters
     rng = random.Random(8); pts = [(rng.uniform(M - 8 * l.k, W - M + 8 * l.k), rng.uniform(M - 6 * l.k, M + cap + 4 * l.k)) for _ in range(l.points)]
     nodes, parent = colonize((W / 2, M + cap + 8 * l.k), pts, lambda p: False, 5 * l.k ** .8, 9 * l.k ** .8, 70 * l.k ** .5)
-    veins, _, _ = vessels(nodes, parent, cap=4.6 * l.k ** .8, tip=.6 if wide else .38, start=1.5, speed=300 * l.k)
-    veins = re.sub(r'<path[^>]*stroke="' + GROUND + r'"[^>]*/>', "", veins).replace(RED, GROUND).replace(' stroke-opacity=".72"', "")
-    wave = "M0 0" + "".join(f"Q{x + 26} {-9 if k % 2 else 9} {x + 52} 0" for k, x in enumerate(range(0, W, 52))) + f"V{cap + 60:.0f}H0Z"
+    look = dict(cap=4.6 * l.k ** .8, tip=.6 if wide else .38); far = max(vessels(nodes, parent, **look)[1])
+    behind = 100 * l.scale / WIDE.scale; speed = (far - behind) / (GROW - .3)   # they start behind the head, so that first stretch is already grown
+    veins, _, _ = vessels(nodes, parent, start=.15 - behind / speed, speed=speed, **look)
+    veins = re.sub(r'<path[^>]*stroke="' + GROUND + r'"[^>]*/>', "", veins).replace(f' stroke="{RED}"', "").replace(' stroke-opacity=".72"', "")
+    swell = "".join(re.findall(r' d="([^"]+)"', veins)); full = 44 * l.k   # wide enough that the vessels meet and fill the letters
+    steps = "".join(f"{t * 10}%{{stroke-width:{full * (t / 10) ** 2.2:.2f}px}}" for t in range(11))
+    digits, count_css, count = opening(l, M + cap + 22 * (l.k if wide else .7))
     glow = lambda x, y, r, o: f'<ellipse cx="{W * x:.0f}" cy="{H * y:.0f}" rx="{r[0] * (l.k if wide else .62):.0f}" ry="{r[1] * (l.k if wide else .62):.0f}" fill="url(#st)" opacity="{o}"/>'
     defs = (f'<defs><filter id="ink" x="-2%" y="-4%" width="104%" height="108%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency=".045 .08" numOctaves="3" seed="4"/><feDisplacementMap in="SourceGraphic" scale="{5 if wide else 2.6}" xChannelSelector="R" yChannelSelector="G"/></filter>'
+            f'<filter id="dk" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB"><feFlood flood-color="{GROUND}"/><feComposite in2="SourceAlpha" operator="in"/></filter>'
             f'<radialGradient id="st"><stop stop-color="#6e0a1c" stop-opacity=".3"/><stop offset="1" stop-color="#6e0a1c" stop-opacity="0"/></radialGradient>'
-            f'<clipPath id="lv"><path class="lv" d="{wave}" transform="translate(0 {M - 14})"/></clipPath><clipPath id="kc"><path transform="{at}" d="{d}"/></clipPath>'
+            f'{digits}<mask id="sw" maskUnits="userSpaceOnUse" x="0" y="0" width="{W}" height="{H}"><path class="sw" d="{swell}" fill="none" stroke="#fff" stroke-linecap="round" stroke-linejoin="round"/></mask><clipPath id="kc"><path transform="{at}" d="{d}"/></clipPath>'
             f'<clipPath id="dr"><path d="M0 {y0:.1f}H{W}V{H}H0Z"/></clipPath></defs>')
-    name = (f'<g filter="url(#ink)"><path transform="{at}" d="{d}" fill="{GHOST}"/></g>'
-            f'<g clip-path="url(#lv)"><g filter="url(#ink)"><path transform="{at}" d="{d}" fill="{RED}"/></g><g clip-path="url(#kc)">{veins}</g></g>')
-    runs = "".join(f'<path class="s" d="{drip(x, y0, y1, w, l.k)}" fill="{RED}" style="--l:{y0 - y1 - 4:.0f}px;animation-delay:{2.2 + (n * 7 % 5) * .22:.2f}s;animation-duration:{1.1 + (y1 - y0) / 130:.2f}s"/>' for n, (x, y1, w) in enumerate(l.runs))
+    red = f'<g filter="url(#ink)"><path transform="{at}" d="{d}" fill="{RED}"/></g>'
+    name = f'<g class="op" mask="url(#sw)">{red}</g><g class="nm">{red}</g><g class="vs" clip-path="url(#kc)">{veins}</g>'
+    runs = "".join(f'<path class="s" d="{drip(x, y0, y1, w, l.k)}" fill="{RED}" style="--l:{y0 - y1 - 4:.0f}px;animation-delay:{2.2 + LATE + (n * 7 % 5) * .22:.2f}s;animation-duration:{1.1 + (y1 - y0) / 130:.2f}s"/>' for n, (x, y1, w) in enumerate(l.runs))
     # words
     lede = (["AI engineer and full-stack", "developer in India.", None, "authors on 21st.dev.", "I build agents that ship."] if wide else
             ["AI engineer and full-stack", "developer in India.", None, "on 21st.dev. I build agents", "that ship."])
@@ -227,12 +254,15 @@ def hero(l=WIDE):
         else: words += (f'<rect x="{M}" y="{y - 16 * q:.1f}" width="{98 * q:.0f}" height="{22 * q:.0f}" rx="2" fill="{RED}"/><text x="{M + 7 * q:.1f}" y="{y}" font-size="{fs}" fill="{GROUND}" stroke="{GROUND}" stroke-width=".5">RANKED #1</text>'
                         f'<text x="{M + 107 * q:.1f}" y="{y}" font-size="{fs}" fill="{BONE}">{of}</text>')
     words += "".join(f'<text x="{W - M}" y="{ly + k * lh}" font-size="{fs}" text-anchor="end" fill="{BONE}">{s}</text>' for k, s in enumerate(skills))
-    css = (VCSS + long_css(l, y0) + f".lv{{animation:lv 1.9s cubic-bezier(.45,.05,.3,1) .4s both}}@keyframes lv{{from{{transform:translateY({cap + M + 30:.0f}px)}}}}"
-           ".po{animation:po .5s ease-out .1s both}@keyframes po{from{opacity:0}}.le{animation:po .6s ease-out .7s both}"
+    css = (VCSS + long_css(l, y0) + count_css + f".sw{{stroke-width:{full:.1f}px;animation:sw {SWELL}s linear {.15 + GROW:.2f}s both}}@keyframes sw{{{steps}}}"
+           f".op{{visibility:hidden;animation:op {OPEN + .1:.2f}s step-end}}@keyframes op{{from,to{{visibility:visible}}}}.nm{{animation:nm {OPEN:.2f}s step-end}}@keyframes nm{{from,to{{visibility:hidden}}}}"
+           f".vs{{stroke:{GROUND};animation:vs 1.6s ease-in-out {OPEN + .25:.2f}s both}}@keyframes vs{{from{{stroke:{RED}}}}}"
+           f".po{{animation:po .6s ease-out {OPEN - .1:.2f}s both}}.ph{{animation:nm {OPEN - .1:.2f}s step-end}}.sh{{opacity:0;animation:sh .7s ease-out {OPEN - .1:.2f}s both}}@keyframes sh{{from{{opacity:1}}}}@keyframes po{{from{{opacity:0}}}}.le{{animation:po .6s ease-out {OPEN + .15:.2f}s both}}"
            ".s{animation:s 1.5s cubic-bezier(.3,.1,.25,1) both}@keyframes s{from{transform:translateY(var(--l))}}")
-    pic = f'<image class="po" x="{px}" y="{py}" width="{pw * cell}" height="{ph * cell}" href="{png(im)}"/>'
+    # the photo stands in front from the start as a dark shape, and the light comes up on it: fading it in would show the letters through it
+    pic = f'<defs><image id="ph" x="{px}" y="{py}" width="{pw * cell}" height="{ph * cell}" href="{png(im)}"/></defs><use class="ph" href="#ph"/><use class="sh" href="#ph" filter="url(#dk)"/>'
     return svg(W, H, "Kedhar. AI engineer and full-stack developer in India, ranked #1 of 1,186 authors on 21st.dev. I build LLM apps, RAG pipelines, computer vision and full-stack agents that ship.",
-               css, defs + glow(.07, .68, (240, 190), 1) + glow(.95, .56, (200, 200), .7) + f'<g clip-path="url(#dr)">{runs}</g>' + name + pic + f'<g clip-path="url(#dr)">{long_drips(l, y0)}</g><g class="le">{words}</g>',
+               css, defs + f'<g class="po">{glow(.07, .68, (240, 190), 1)}{glow(.95, .56, (200, 200), .7)}</g>{count}' + f'<g clip-path="url(#dr)">{runs}</g>' + name + pic + f'<g clip-path="url(#dr)">{long_drips(l, y0)}</g><g class="le">{words}</g>',
                "".join(skills) + "".join(s or "RANKED #1 " + of for s in lede))
 
 
@@ -278,7 +308,7 @@ def even(slug, look, fine=1):
 
 
 def project(i, l=ROW):
-    r, c = divmod(i, 3); p = CARDS[i]; wide = l is ROW; x0 = c * l.cw; cx = x0 + l.cw / 2; im = l.items[i]; at = 4.4 + i * 2.1
+    r, c = divmod(i, 3); p = CARDS[i]; wide = l is ROW; x0 = c * l.cw; cx = x0 + l.cw / 2; im = l.items[i]; at = 4.4 + LATE + i * 2.1
     mid = lambda y, s, fs, f, cls="": f'<text{cls} x="{f1(cx)}" y="{y}" text-anchor="middle" font-size="{fs}" fill="{f}">{esc(s)}</text>'
     title = [(l.foot + 30, p["name"], 17)] if wide else [(l.foot + 16 + 15 * n, s, 13) for n, s in enumerate(SHORT[p["slug"]])]
     names = "".join(mid(*t, BONE) for t in title) + "".join(mid(*t, HOT, ' class="hn"') for t in title)
